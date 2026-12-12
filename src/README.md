@@ -25,7 +25,7 @@ src/
 ├── env.d.ts              # Cloudflare binding type declarations
 ├── types/                # Type system + content ontology + RPC types
 ├── api/                  # REST API (Hono + OpenAPI)
-├── mcp/                  # MCP server (tools, resources, prompts)
+├── mcp/                  # MCP handler, server factory and tools
 ├── retrieval/            # Search via AI Search (AutoRAG) + R2 fetch
 └── sync/                 # GitHub sync workflow + markdown parsing
 ```

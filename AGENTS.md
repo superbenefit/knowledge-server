@@ -11,7 +11,7 @@ A file syncs only when its frontmatter has `publish: true` and not `draft: true`
 
 ## Stack
 
-Node 26.15.0 (`.node-version`), npm 11.21.3, TypeScript 7.0.2, wrangler 4.173, Hono 5, agents 0.36, `@modelcontextprotocol/sdk` 1.32.2, zod 4, vitest 5.
+Node 26.15.0 (`.node-version`), npm 11.21.3, TypeScript 7.0.2, wrangler 4.173, Hono 5, agents 0.36, `@modelcontextprotocol/server` 2.4.0 (MCP SDK v2), zod 4, vitest 5.
 
 ## Commands
 
@@ -31,7 +31,7 @@ npm run bootstrap    # full sync from a local clone; needs GITHUB_REPO, GITHUB_T
 src/index.ts         KnowledgeServer (WorkerEntrypoint): rate limit, routing, webhook, RPC
 src/security.ts      SECURITY_HEADERS for responses that skip Hono
 src/api/             REST routes and their zod schemas
-src/mcp/             MCP server factory and tool registrations
+src/mcp/             MCP handler, server factory and tool registrations
 src/retrieval/       AI Search queries and R2 reads
 src/sync/            webhook checks, markdown parser, sync workflow
 src/types/           zod schemas: content types, R2 document and keys, API shapes, sync payloads
@@ -48,8 +48,9 @@ docs/                spec.md and ontology.md (design documents; parts of spec.md
 
 ## Rules
 
-- The default export is the `KnowledgeServer` class. Use `this.env` and `this.ctx`.
+- The default export is the `KnowledgeServer` class. Inside it, use `this.env` and `this.ctx`. The MCP handler is built once at module scope and reads `env` from `cloudflare:workers`.
 - `/mcp` and `/webhook` are handled before Hono. Hono serves everything else.
 - Responses that skip Hono get `SECURITY_HEADERS` from `src/security.ts`. Hono sets its own headers in `src/api/routes.ts`.
-- `createMcpHandler` from `agents/mcp` is given an MCP SDK v1 `McpServer`. `agents/mcp` also imports `@modelcontextprotocol/server` and `@modelcontextprotocol/client`, so those stay installed at the versions agents expects.
+- `/mcp` uses `createMcpHandler` from `agents/mcp/server` with a factory that returns an MCP SDK v2 `McpServer` from `@modelcontextprotocol/server`, one per request. Keep `@modelcontextprotocol/server` (and the dev-only `@modelcontextprotocol/client`) at the exact version the installed `agents` lists as its peer. Register tools with `registerTool` and a `z.object(...)` input schema. Don't add `@modelcontextprotocol/sdk` (v1) back.
+- The MCP handler accepts browser `Origin`s only from localhost and the custom domains in `src/mcp/handler.ts`; requests with no `Origin` always pass.
 - Secrets and bindings are typed in `src/env.d.ts` and the generated `worker-configuration.d.ts`.

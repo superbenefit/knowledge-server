@@ -40,7 +40,7 @@ Sync Layer: Webhook → Workflow → R2
 - [Hono](https://hono.dev/) + [@hono/zod-openapi](https://github.com/honojs/middleware/tree/main/packages/zod-openapi) — HTTP routing + OpenAPI
 - [AI Search (AutoRAG)](https://developers.cloudflare.com/ai-search/) — Semantic search
 - [R2](https://developers.cloudflare.com/r2/) — Content storage
-- [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) + [Agents SDK](https://github.com/cloudflare/agents) — MCP server
+- [MCP TypeScript SDK v2](https://github.com/modelcontextprotocol/typescript-sdk) (`@modelcontextprotocol/server`) + [Agents SDK](https://github.com/cloudflare/agents) (`createMcpHandler` from `agents/mcp/server`) — stateless MCP server
 
 ## Quick Start
 
