@@ -18,7 +18,7 @@ Node 26.15.0 (`.node-version`), npm 11.21.3, TypeScript 7.0.2, wrangler 4.173, H
 ```bash
 npm ci
 npm run dev          # wrangler dev on :8788
-npm run type-check   # root project and packages/schemas
+npm run type-check   # tsc --noEmit
 npm test             # vitest, src/**/*.test.ts
 npm run cf-typegen   # regenerate worker-configuration.d.ts after editing wrangler.jsonc
 npx wrangler deploy --dry-run --outdir dist   # bundle without deploying
@@ -34,8 +34,7 @@ src/api/             REST routes and their zod schemas
 src/mcp/             MCP server factory and tool registrations
 src/retrieval/       AI Search queries and R2 reads
 src/sync/            webhook checks, markdown parser, sync workflow
-src/types/           content types; re-exports from packages/schemas
-packages/schemas/    workspace package @superbenefit/knowledge-schemas (shared zod schemas)
+src/types/           zod schemas: content types, R2 document and keys, API shapes, sync payloads
 scripts/             bootstrap-sync.ts
 docs/                spec.md and ontology.md (design documents; parts of spec.md describe plans the code does not implement)
 ```

@@ -523,29 +523,9 @@ Releases are surfaced through the Official Release mechanism in docs/:
 
 Schemas are used in multiple contexts with different requirements.
 
-### Single Source of Truth
+### Where the schemas live
 
-Schemas are defined once in a shared package and derived for each context:
-
-```
-@superbenefit/schemas (npm package or Cloudflare Worker)
-├── src/
-│   ├── file.ts           # File type Zod schema
-│   ├── types/
-│   │   ├── pattern.ts
-│   │   ├── tag.ts
-│   │   └── ...
-│   ├── index.ts          # Exports all schemas
-│   └── utils/
-│       ├── toAstro.ts    # Convert to Astro collection schema
-│       ├── toMetadataMenu.ts  # Generate fileClass YAML
-│       └── toLLM.ts      # Simplify for structured model output
-```
-
-**Distribution options** (all on same Cloudflare account):
-1. **Service binding**: Workers import schemas from a shared Worker
-2. **npm package**: Publish to private registry, install in consumers
-3. **R2 artifact**: Store compiled schemas in R2, fetch at runtime
+The zod schemas are defined in knowledge-server's `src/types/` (`content.ts`, `storage.ts`, `api.ts`). knowledge-garden defines its own Astro content collection schema in its `src/content.config.ts`.
 
 ### Zod (Knowledge Server, API, Agents)
 
@@ -564,22 +544,6 @@ export const ContentSchema = z.discriminatedUnion('type', [
 ]);
 ```
 
-### Astro Content Collections
-
-Directory-based collections with Zod schemas. PATH_TYPE_MAP directories map to collection names.
-
-```typescript
-// src/content/config.ts
-import { toAstro } from '@superbenefit/schemas/utils';
-import { PatternSchema, TagSchema } from '@superbenefit/schemas';
-
-export const collections = {
-  patterns: defineCollection({ schema: toAstro(PatternSchema) }),
-  tags: defineCollection({ schema: toAstro(TagSchema) }),
-  // ...
-};
-```
-
 ### Metadata Menu (Obsidian)
 
 YAML-based fileClass definitions with different field types:
@@ -592,20 +556,6 @@ YAML-based fileClass definitions with different field types:
 | `z.array(z.string())` | `Multi` | Simple lists |
 | `z.array(z.string())` | `MultiFile` | Links with Dataview query |
 | `z.enum([...])` | `Select` | Fixed options |
-
-### Structured Model Output (toLLM)
-
-Simplified schemas for LLM generation (exclude internal fields):
-
-```typescript
-import { toLLM } from '@superbenefit/schemas/utils';
-
-const PatternOutputSchema = toLLM(PatternSchema);
-// Automatically:
-// - Removes internal fields (publish, draft, permalink, group)
-// - Adds .describe() annotations from schema metadata
-// - Keeps only fields the LLM should generate
-```
 
 ---
 
@@ -770,11 +720,6 @@ For semantic web interoperability:
 1. [ ] Update `src/types/content.ts` with new PATH_TYPE_MAP
 2. [ ] Update type groupings (RESOURCE_TYPES without question)
 3. [ ] Run type-check
-
-### Phase 7: Create shared schemas package
-1. [ ] Create `@superbenefit/schemas` package
-2. [ ] Implement `toLLM`, `toAstro`, `toMetadataMenu` utilities
-3. [ ] Configure service bindings or npm publishing
 
 ---
 

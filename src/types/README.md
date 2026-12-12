@@ -16,8 +16,6 @@ The types directory is the foundation of the entire codebase. Every other module
 
 The type system models SuperBenefit's knowledge ontology — a 21-type hierarchy of content ranging from governance patterns and coordination protocols to people, groups, and events. This ontology is reflected in storage (R2 key paths), search (filter schemas), and API responses.
 
-Shared schemas (`R2Document`, `SearchResult`, etc.) are canonical in `@superbenefit/knowledge-schemas` and re-exported here. Content schemas remain local.
-
 ## Data Flow Diagram
 
 ```mermaid
@@ -78,29 +76,31 @@ All exports are re-exports. Organized into sections by spec reference:
 See `docs/ontology.md` for the full ontology definition.
 
 #### Dependencies
-- **External:** `@hono/zod-openapi` (Zod with OpenAPI extensions)
+- **External:** `zod`
 
 ---
 
 ### `api.ts`
 
-**Purpose:** Re-exports API request/response shapes from `@superbenefit/knowledge-schemas`.
+**Purpose:** Defines API request/response shapes.
 
 Schemas include: `SearchFiltersSchema`, `ListParamsSchema`, `SearchParamsSchema`, `SearchResultSchema`, `ErrorResponseSchema`, `EntryResponseSchema`, `EntryListResponseSchema`, `SearchResponseSchema`.
 
 #### Dependencies
-- **External:** `@superbenefit/knowledge-schemas`
+- **Internal:** `./content`, `./storage`
+- **External:** `zod`
 
 ---
 
 ### `storage.ts`
 
-**Purpose:** Re-exports R2 document shape and key helpers from `@superbenefit/knowledge-schemas`.
+**Purpose:** Defines the R2 document shape, Vectorize limits and R2 key helpers.
 
-Exports: `R2DocumentSchema`, `R2Document`, `generateId`, `toR2Key`, `extractIdFromKey`, `extractContentTypeFromKey`.
+Exports: `VECTORIZE_LIMITS`, `R2DocumentSchema`, `R2Document`, `generateId`, `toR2Key`, `extractIdFromKey`, `extractContentTypeFromKey`.
 
 #### Dependencies
-- **External:** `@superbenefit/knowledge-schemas`
+- **Internal:** `./content`
+- **External:** `zod`
 
 ---
 
@@ -148,8 +148,8 @@ Exports: `R2DocumentSchema`, `R2Document`, `generateId`, `toR2Key`, `extractIdFr
 | Type | Owner | Used By | Description |
 |------|-------|---------|-------------|
 | `ContentType` | `content.ts` | Everything | Union of 21 content type strings |
-| `R2Document` | `@superbenefit/knowledge-schemas` | `sync`, `retrieval`, `mcp`, `api` | The canonical document stored in R2 |
-| `SearchResult` | `@superbenefit/knowledge-schemas` | `retrieval`, `mcp`, `api` | Search result returned to clients |
+| `R2Document` | `storage.ts` | `sync`, `retrieval`, `mcp`, `api` | The canonical document stored in R2 |
+| `SearchResult` | `api.ts` | `retrieval`, `mcp`, `api` | Search result returned to clients |
 | `SyncParams` | `sync.ts` | `sync` | Workflow input payload |
 
 ## Extension Points
