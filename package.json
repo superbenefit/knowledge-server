@@ -14,25 +14,27 @@
 		"cf-typegen": "wrangler types",
 		"type-check": "tsc --noEmit && tsc --noEmit -p packages/schemas/tsconfig.json",
 		"test": "vitest run",
-		"bootstrap": "npx tsx scripts/bootstrap-sync.ts"
-	},
-	"overrides": {
-		"@modelcontextprotocol/sdk": "^1.26.0"
+		"bootstrap": "tsx scripts/bootstrap-sync.ts"
 	},
 	"dependencies": {
-		"agents": "^0.6.0",
-		"@hono/zod-openapi": "^1.2.0",
+		"@hono/zod-openapi": "^1.6.4",
+		"@modelcontextprotocol/client": "2.4.0",
+		"@modelcontextprotocol/sdk": "1.32.2",
+		"@modelcontextprotocol/server": "2.4.0",
+		"@scalar/hono-api-reference": "^0.12.31",
 		"@superbenefit/knowledge-schemas": "*",
-		"@scalar/hono-api-reference": "^0.9.44",
-		"hono": "^4.11.9",
-		"yaml": "^2.8.2",
-		"zod": "^4.3.6"
+		"agents": "^0.36.0",
+		"hono": "^5.0.1",
+		"yaml": "^2.9.1",
+		"zod": "^4.6.7"
 	},
 	"devDependencies": {
-		"@types/node": "^25.2.0",
-		"prettier": "^3.8.1",
-		"typescript": "5.9.3",
-		"vitest": "^3.0.0",
-		"wrangler": "^4.61.1"
-	}
+		"@types/node": "^26.6.12",
+		"prettier": "^3.10.2",
+		"tsx": "^4.23.15",
+		"typescript": "7.0.2",
+		"vitest": "^5.1.2",
+		"wrangler": "^4.173.1"
+	},
+	"packageManager": "npm@11.21.3"
 }
