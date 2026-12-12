@@ -7,9 +7,8 @@
  * - RPC methods for inter-Worker service binding calls
  */
 
-import { WorkerEntrypoint } from 'cloudflare:workers';
-import { createMcpHandler } from 'agents/mcp';
-import { createMcpServer } from './mcp/server';
+import { WorkerEntrypoint, env } from 'cloudflare:workers';
+import { createKnowledgeMcpHandler } from './mcp/handler';
 import { Hono } from 'hono';
 import { api } from './api/routes';
 import { verifyWebhookSignature, isExcluded } from './sync/github';
@@ -30,6 +29,12 @@ import type {
 
 // Re-export workflow class so Cloudflare can discover it via wrangler.jsonc class_name
 export { KnowledgeSyncWorkflow } from './sync/workflow';
+
+// ---------------------------------------------------------------------------
+// MCP handler — stateless MCP SDK v2 server, a fresh server per request
+// ---------------------------------------------------------------------------
+
+const mcpHandler = createKnowledgeMcpHandler(env);
 
 // ---------------------------------------------------------------------------
 // Hono app — mounts public REST API
@@ -126,16 +131,7 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
 
     // MCP endpoint — stateless, new server per request
     if (url.pathname.startsWith('/mcp')) {
-      const server = createMcpServer(this.env);
-      const handler = createMcpHandler(server, {
-        route: '/mcp',
-        corsOptions: {
-          origin: '*',
-          methods: 'GET, POST, OPTIONS',
-          headers: 'Content-Type, Mcp-Session-Id',
-        },
-      });
-      const res = await handler(request, this.env, this.ctx);
+      const res = await mcpHandler(request, this.env, this.ctx);
       Object.entries(SECURITY_HEADERS).forEach(([k, v]) => res.headers.set(k, v));
       return res;
     }
