@@ -13,7 +13,7 @@ import { createMcpServer } from './mcp/server';
 import { Hono } from 'hono';
 import { api } from './api/routes';
 import { verifyWebhookSignature, isExcluded } from './sync/github';
-import { SECURITY_HEADERS } from '@superbenefit/porch/security';
+import { SECURITY_HEADERS } from './security';
 import { searchKnowledge, getDocument, getDocumentByPath } from './retrieval';
 import type { GitHubPushEvent } from './types/sync';
 import type { SearchFilters, R2Document, ContentType } from './types';

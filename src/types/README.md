@@ -3,7 +3,7 @@
 > Defines the entire type system: 21-type content ontology, auth model, API shapes, storage schemas, and sync payloads.
 
 **Source:** `src/types/`
-**Files:** 6 (`index.ts`, `content.ts`, `api.ts`, `storage.ts`, `sync.ts`, `rpc.ts`) + auth types re-exported from `@superbenefit/porch/auth`
+**Files:** 6 (`index.ts`, `content.ts`, `api.ts`, `storage.ts`, `sync.ts`, `rpc.ts`)
 **Spec reference:** `docs/spec.md` sections 2, 3, 4, 5, 6, 8
 **Depends on:** none (leaf module)
 **Depended on by:** `retrieval`, `sync`, `mcp`, `api`, `index`
@@ -66,7 +66,7 @@ All exports are re-exports. Organized into sections by spec reference:
 | RPC (spec v0.17) | | `SearchKnowledgeParams`, `SearchKnowledgeResult`, `GetDocumentParams`, `DefineTermParams`, `DefineTermResult`, `ListGroupsResult`, `ListReleasesResult` | |
 
 #### Dependencies
-- **Internal:** `./content`, `@superbenefit/porch/auth`, `./api`, `./storage`, `./sync`
+- **Internal:** `./content`, `./api`, `./storage`, `./sync`
 - **External:** none
 
 ---
@@ -149,7 +149,6 @@ Exports: `R2DocumentSchema`, `R2Document`, `generateId`, `toR2Key`, `extractIdFr
 |------|-------|---------|-------------|
 | `ContentType` | `content.ts` | Everything | Union of 21 content type strings |
 | `R2Document` | `@superbenefit/knowledge-schemas` | `sync`, `retrieval`, `mcp`, `api` | The canonical document stored in R2 |
-| `AuthContext` | `@superbenefit/porch/auth` | `mcp` | Resolved access context for a request |
 | `SearchResult` | `@superbenefit/knowledge-schemas` | `retrieval`, `mcp`, `api` | Search result returned to clients |
 | `SyncParams` | `sync.ts` | `sync` | Workflow input payload |
 

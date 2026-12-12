@@ -2,8 +2,8 @@
 
 > WorkerEntrypoint class — HTTP routing, webhook handler, and RPC methods for inter-Worker service bindings.
 
-**Source:** `src/index.ts`, `src/env.d.ts`
-**Depends on:** `api` (Hono app), `mcp` (createMcpServer), `retrieval` (searchKnowledge, getDocument), `sync` (verifyWebhookSignature, isExcluded, KnowledgeSyncWorkflow), `types` (GitHubPushEvent, RPC types), `@superbenefit/porch/security` (SECURITY_HEADERS)
+**Source:** `src/index.ts`, `src/security.ts`, `src/env.d.ts`
+**Depends on:** `api` (Hono app), `mcp` (createMcpServer), `retrieval` (searchKnowledge, getDocument), `sync` (verifyWebhookSignature, isExcluded, KnowledgeSyncWorkflow), `types` (GitHubPushEvent, RPC types), `./security` (SECURITY_HEADERS)
 **Depended on by:** Cloudflare Workers runtime (worker entry point), consumer Workers via service bindings
 
 ---
