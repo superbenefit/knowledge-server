@@ -22,17 +22,15 @@ Sync Layer: Webhook → Workflow → R2
 │                                                             │
 │  HTTP:                                                      │
 │    /api/v1/*         REST API (Hono + OpenAPI)              │
-│    /mcp              MCP Server (Tools, Resources, Prompts) │
+│    /mcp              MCP Server (7 read-only tools)         │
 │    /webhook          GitHub push events                     │
 │                                                             │
 │  RPC (service bindings — zero-latency inter-Worker calls):  │
-│    searchKnowledge · getDocument · listGroups               │
-│    listReleases · defineTerm                                │
+│    searchKnowledge · getDocument · getDocumentByPath        │
+│    listGroups · listReleases · defineTerm                   │
 │                                                             │
 │  Search: AI Search (AutoRAG) over R2 content                │
-│                                                             │
-│  Access: resolveAuthContext() → checkTierAccess()           │
-│  Phase 1: All tools Open tier (no auth)                     │
+│  No user auth; requests are rate limited per client IP      │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -42,7 +40,7 @@ Sync Layer: Webhook → Workflow → R2
 - [Hono](https://hono.dev/) + [@hono/zod-openapi](https://github.com/honojs/middleware/tree/main/packages/zod-openapi) — HTTP routing + OpenAPI
 - [AI Search (AutoRAG)](https://developers.cloudflare.com/ai-search/) — Semantic search
 - [R2](https://developers.cloudflare.com/r2/) — Content storage
-- [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) + [Agents SDK](https://github.com/cloudflare/agents) — MCP server
+- [MCP TypeScript SDK v2](https://github.com/modelcontextprotocol/typescript-sdk) (`@modelcontextprotocol/server`) + [Agents SDK](https://github.com/cloudflare/agents) (`createMcpHandler` from `agents/mcp/server`) — stateless MCP server
 
 ## Quick Start
 
@@ -57,7 +55,7 @@ npm run cf-typegen   # Regenerate Cloudflare binding types
 
 ```bash
 # MCP Inspector
-npx @modelcontextprotocol/inspector
+npx @modelcontextprotocol/inspector@2.19.0
 # Connect to http://localhost:8788/mcp
 
 # REST API
@@ -78,7 +76,7 @@ src/
 ├── index.ts              # WorkerEntrypoint class (HTTP, webhook, RPC)
 ├── types/                # Type system + content ontology + RPC types
 ├── api/                  # REST API routes + OpenAPI
-├── mcp/                  # MCP server (tools, resources, prompts)
+├── mcp/                  # MCP server and tools
 ├── retrieval/            # Search via AI Search (AutoRAG)
 ├── sync/                 # GitHub sync workflow + markdown parsing
 ```
@@ -87,7 +85,7 @@ src/
 
 - [Specification](docs/spec.md) — Full architecture spec (v0.16)
 - [Ontology](docs/ontology.md) — Content type definitions
-- [CLAUDE.md](CLAUDE.md) — AI assistant context and code standards
+- [AGENTS.md](AGENTS.md) — Notes for coding agents and contributors
 - **Per-directory READMEs** — Each `src/` module has its own README
 
 ## Status
