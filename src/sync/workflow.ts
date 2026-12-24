@@ -13,7 +13,8 @@ import { fetchFileContent, fetchFileBinary } from './github';
  *
  * Triggered by the webhook handler with a list of changed/deleted files
  * and the commit SHA. Each file is processed as an independent step with
- * its own retry policy.
+ * its own retry policy. If some can't be synced, the rest still are, and the
+ * instance then ends as errored with the files it could not sync.
  *
  * Only published, non-draft content is stored. Unpublished files that
  * previously existed are deleted from R2 (treated as "unpublished").
@@ -41,10 +42,22 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
       },
     );
 
+    // A file that can't be synced must not hold back the others, so failures
+    // are collected here and thrown once the rest is done.
+    const failures: string[] = [];
+    const attempt = async <T>(filePath: string, work: Promise<T>): Promise<T | undefined> => {
+      try {
+        return await work;
+      } catch (err) {
+        failures.push(`${filePath}: ${err instanceof Error ? err.message : err}`);
+        return undefined;
+      }
+    };
+
     // Process changed/added files — collect attachment refs from each synced file
     const allAttachmentRefs: string[] = [];
     for (const filePath of changedFiles) {
-      const attachmentRefs = await step.do(
+      const attachmentRefs = await attempt(filePath, step.do(
         `sync-${filePath}`,
         {
           retries: { limit: 5, delay: '30 seconds', backoff: 'exponential' },
@@ -122,14 +135,14 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
 
           return extractAttachmentRefs(parsed.body, raw);
         },
-      );
-      allAttachmentRefs.push(...attachmentRefs);
+      ));
+      allAttachmentRefs.push(...(attachmentRefs ?? []));
     }
 
     // Sync attachments referenced in published content (deduplicated)
     const uniqueAttachments = [...new Set(allAttachmentRefs)];
     for (const attachmentPath of uniqueAttachments) {
-      await step.do(
+      await attempt(attachmentPath, step.do(
         `sync-attachment-${attachmentPath}`,
         {
           retries: { limit: 3, delay: '30 seconds', backoff: 'exponential' },
@@ -145,7 +158,7 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
           await this.env.KNOWLEDGE.put(attachmentPath, buffer);
           console.log(`Synced attachment: ${attachmentPath}`);
         },
-      );
+      ));
     }
 
     // Process deleted files
@@ -239,5 +252,9 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
         }
       },
     );
+
+    if (failures.length > 0) {
+      throw new Error(`Not synced: ${failures.join('; ')}`);
+    }
   }
 }

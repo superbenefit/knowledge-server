@@ -127,3 +127,12 @@ it('tries again after GitHub says the rate limit is used up', async () => {
   await push([{ added: ['data/concepts/a.md'] }]);
   expect(await stored()).toEqual(['content/tag/a.json']);
 });
+
+it('syncs the other pages when one can not be, and still reports the failure', async () => {
+  files = { 'data/concepts/old.md': page('Old') };
+  await push([{ added: ['data/concepts/old.md'] }]);
+  files = { 'data/concepts/bad.md': '---\ntitle: [Bad\n---\n', 'data/concepts/good.md': page('Good', '', '![[attachments/missing.png]]') };
+  await push([{ added: ['data/concepts/bad.md', 'data/concepts/good.md'], removed: ['data/concepts/old.md'] }], 'errored');
+  expect(await stored()).toEqual(['content/tag/good.json']);
+  expect(await manifest()).toEqual(['content/tag/good.json']);
+});

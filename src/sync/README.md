@@ -226,9 +226,10 @@ See [types](../types/) for full definitions.
 |---------|----------|
 | Invalid webhook signature | Returns 403 (in `handleWebhook()`, `src/index.ts`) |
 | Non-main branch push | Returns `{ status: 'ignored' }` (in `handleWebhook()`) |
-| GitHub API 404 | `NonRetryableError` — step fails permanently |
+| GitHub API 404 | `NonRetryableError` — the file is not retried |
 | Any other GitHub API error, such as 403, 429 or 5xx | Error propagates — step retries with backoff |
-| YAML parse failure | Returns `{ frontmatter: {}, body: raw }` — no crash |
+| YAML parse failure | `NonRetryableError` — the file is not retried, and its stored copy is kept |
+| A file or attachment can't be synced | The others are synced and the manifest is written, then the instance ends as errored and names what failed |
 | Invalid YAML (array, null) | Treated as `{}` — parse continues safely |
 | Unpublished file | Silently cleaned up from R2 if previously synced |
 
