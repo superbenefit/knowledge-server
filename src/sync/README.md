@@ -25,7 +25,7 @@ graph LR
     GH["GitHub Push"] -->|webhook POST| WH["handleWebhook()<br/>in src/index.ts"]
     WH -->|verify signature| Sig["verifyWebhookSignature()"]
     WH -->|filter branch| Branch["refs/heads/main only"]
-    WH -->|collect files| Dedup["Deduplicate .md files<br/>+ isExcluded() filter"]
+    WH -->|collect files| Dedup["Last state of each .md file<br/>+ isExcluded() filter"]
     Dedup -->|trigger| WF["KnowledgeSyncWorkflow"]
 
     subgraph "Workflow (per file)"
