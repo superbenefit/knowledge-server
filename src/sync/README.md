@@ -105,7 +105,8 @@ The workflow receives a `SyncParams` payload containing `changedFiles`, `deleted
 |--------|------|-----------|-------------|
 | `isExcluded` | Function | `(filePath: string) => boolean` | Check if a file should be excluded from sync |
 | `verifyWebhookSignature` | Async function | `(body, signatureHeader, secret) => Promise<boolean>` | Verify GitHub HMAC-SHA256 signature |
-| `fetchFileContent` | Async function | `(filePath, commitSha, repo, token) => Promise<string>` | Fetch raw file content from GitHub |
+| `fetchFileContent` | Async function | `(filePath, commitSha, repo, token) => Promise<string>` | Fetch a text file from GitHub |
+| `fetchFileBinary` | Async function | `(filePath, commitSha, repo, token) => Promise<ArrayBuffer>` | Fetch a file's bytes from GitHub |
 
 #### Internal Logic
 
@@ -126,14 +127,15 @@ Implements HMAC-SHA256 signature verification using Web Crypto API:
 
 **`fetchFileContent()`:**
 
-Fetches file content from the GitHub Contents API:
+Fetches a text file through `fetchFileBinary()` and decodes it as UTF-8.
+
+**`fetchFileBinary()`:**
+
+Fetches a file's bytes from the GitHub Contents API:
 1. URL-encodes each path segment individually (preserving literal slashes)
-2. Requests `https://api.github.com/repos/{repo}/contents/{path}?ref={commitSha}`
-3. Uses Bearer token authentication and the `application/vnd.github.v3+json` Accept header
-4. Sets `User-Agent: superbenefit-knowledge-server`
-5. On non-2xx responses: creates an Error with `status` property attached for the workflow to distinguish retryable vs. non-retryable failures
-6. For base64-encoded responses: strips whitespace (GitHub line-wraps base64) then decodes with `atob()`
-7. Falls back to raw `data.content` for non-base64 encoding
+2. Requests `https://api.github.com/repos/{repo}/contents/{path}?ref={commitSha}` with the raw media type, which works for files up to 100 MB
+3. Uses Bearer token authentication and sets `User-Agent: superbenefit-knowledge-server`
+4. On non-2xx responses: creates an Error with `status` property attached for the workflow to distinguish retryable vs. non-retryable failures
 
 #### Dependencies
 - **External:** Web Crypto API (`crypto.subtle`), Fetch API

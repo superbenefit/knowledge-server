@@ -114,3 +114,9 @@ it('runs a repeated delivery once', async () => {
   expect(await (await deliver([{ added: ['data/concepts/a.md'] }], { delivery: 'one' })).json()).toMatchObject({ status: 'duplicate' });
   expect(await workflows.get()).toHaveLength(1);
 });
+
+it('keeps characters outside ASCII as they are written', async () => {
+  files = { 'data/concepts/a.md': page('Café — naïve', '', 'Ñandú “quotes” 🌱') };
+  await push([{ added: ['data/concepts/a.md'] }]);
+  expect(await (await entry('tag/a')).json()).toMatchObject({ data: { content: 'Ñandú “quotes” 🌱', metadata: { title: 'Café — naïve' } } });
+});

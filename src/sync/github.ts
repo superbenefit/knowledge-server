@@ -86,12 +86,14 @@ export async function fetchFileBinary(
       Accept: 'application/vnd.github.v3.raw',
       'User-Agent': 'superbenefit-knowledge-server',
     },
+    // Security: Timeout to prevent hanging on slow/unresponsive API
     signal: AbortSignal.timeout(30000),
   });
 
   if (!resp.ok) {
     const text = await resp.text();
     const err = new Error(`GitHub API ${resp.status}: ${text}`);
+    // The workflow reads the status to decide whether to retry
     (err as any).status = resp.status;
     throw err;
   }
@@ -100,10 +102,7 @@ export async function fetchFileBinary(
 }
 
 /**
- * Fetch raw file content from the GitHub Contents API.
- *
- * Returns the decoded UTF-8 content string.
- * Throws on non-2xx responses (caller handles retry logic via workflow steps).
+ * Fetch a text file from the GitHub Contents API, decoded as UTF-8.
  */
 export async function fetchFileContent(
   filePath: string,
@@ -111,38 +110,5 @@ export async function fetchFileContent(
   repo: string,
   token: string,
 ): Promise<string> {
-  // Encode each path segment individually — slashes must remain literal
-  const encodedPath = filePath
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-  const url = `https://api.github.com/repos/${repo}/contents/${encodedPath}?ref=${commitSha}`;
-  const resp = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github.v3+json',
-      'User-Agent': 'superbenefit-knowledge-server',
-    },
-    // Security: Timeout to prevent hanging on slow/unresponsive API
-    signal: AbortSignal.timeout(10000),
-  });
-
-  if (!resp.ok) {
-    const text = await resp.text();
-    const err = new Error(`GitHub API ${resp.status}: ${text}`);
-    // Attach status for the workflow to decide retry vs non-retry
-    (err as any).status = resp.status;
-    throw err;
-  }
-
-  const data = (await resp.json()) as { content: string; encoding: string };
-
-  if (data.encoding === 'base64') {
-    // GitHub returns base64 with embedded newlines (line-wrapped);
-    // atob() does not tolerate whitespace, so strip it first
-    return atob(data.content.replace(/\s/g, ''));
-  }
-
-  // Shouldn't happen for files under 1MB, but handle gracefully
-  return data.content;
+  return new TextDecoder().decode(await fetchFileBinary(filePath, commitSha, repo, token));
 }
