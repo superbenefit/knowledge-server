@@ -13,9 +13,9 @@ import { Hono } from 'hono';
 import { api } from './api/routes';
 import { verifyWebhookSignature, isExcluded } from './sync/github';
 import { SECURITY_HEADERS } from './security';
-import { searchKnowledge, getDocument, getDocumentByPath } from './retrieval';
+import { searchKnowledge, getDefinition, getDocument, getDocumentByPath } from './retrieval';
 import type { GitHubPushEvent } from './types/sync';
-import type { SearchFilters, R2Document, ContentType } from './types';
+import type { SearchFilters, R2Document } from './types';
 import type {
   SearchKnowledgeParams,
   SearchKnowledgeResult,
@@ -326,11 +326,6 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
     if (!params?.term || typeof params.term !== 'string' || params.term.trim() === '') {
       throw new Error('RPC defineTerm: term is required');
     }
-    const tagId = params.term.toLowerCase().replace(/\s+/g, '-');
-    const doc = await getDocument('tag' as ContentType, tagId, this.env);
-    const definition = doc
-      ? (doc.metadata.description as string) || doc.content
-      : null;
-    return { term: params.term, definition };
+    return { term: params.term, definition: await getDefinition(params.term, this.env) };
   }
 }

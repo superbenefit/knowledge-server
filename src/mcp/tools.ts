@@ -7,23 +7,13 @@
 
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { ContentType, R2Document } from '../types';
+import type { R2Document } from '../types';
 import { ContentTypeSchema, SearchFiltersSchema } from '../types';
-import { searchKnowledge, getDocument } from '../retrieval';
+import { searchKnowledge, getDefinition, getDocument } from '../retrieval';
 
 // ---------------------------------------------------------------------------
 // Helper functions
 // ---------------------------------------------------------------------------
-
-/**
- * Get definition of a term from the lexicon (tags with contentType 'tag').
- */
-async function getTermDefinition(term: string, env: Env): Promise<string | null> {
-  const tagId = term.toLowerCase().replace(/\s+/g, '-');
-  const doc = await getDocument('tag' as ContentType, tagId, env);
-  if (!doc) return null;
-  return (doc.metadata.description as string) || doc.content;
-}
 
 /**
  * Search lexicon entries by keyword.
@@ -142,7 +132,7 @@ export function registerTools(server: McpServer, env: Env): void {
       inputSchema: z.object({ term: z.string().max(200).describe('Term to define') }),
     },
     async ({ term }) => {
-      const definition = await getTermDefinition(term, env);
+      const definition = await getDefinition(term, env);
       return {
         content: [
           {

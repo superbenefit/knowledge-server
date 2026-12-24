@@ -107,6 +107,22 @@ describe('MCP server over /mcp', () => {
     await client.close();
   });
 
+  it.each(['Dao!', '(DAO)'])('finds the term %s by the ID its page is stored under', async (term) => {
+    const { client, transport } = connectClient();
+    await client.connect(transport);
+    const result = await client.callTool({ name: 'define_term', arguments: { term } });
+    expect(text(result)).toBe('Decentralized autonomous organization');
+    await client.close();
+  });
+
+  it.each(['and/or', '???'])('says that the term %s is not found', async (term) => {
+    const { client, transport } = connectClient();
+    await client.connect(transport);
+    const result = await client.callTool({ name: 'define_term', arguments: { term } });
+    expect(text(result)).toBe(`Term "${term}" not found in lexicon.`);
+    await client.close();
+  });
+
   it('returns isError from get_document when the document is missing', async () => {
     const { client, transport } = connectClient();
     await client.connect(transport);
