@@ -136,3 +136,26 @@ it('syncs the other pages when one can not be, and still reports the failure', a
   expect(await stored()).toEqual(['content/tag/good.json']);
   expect(await manifest()).toEqual(['content/tag/good.json']);
 });
+
+it('removes a page whose type came from its front matter', async () => {
+  files = { 'docs/how.md': page('How', 'type: guide\n'), 'docs/why.md': page('Why', 'type: guide\n') };
+  await push([{ added: Object.keys(files) }]);
+  files = { 'docs/why.md': '---\ntitle: Why\n---\n' };
+  await push([{ removed: ['docs/how.md'], modified: ['docs/why.md'] }]);
+  expect(await stored()).toEqual([]);
+});
+
+it('leaves no copy behind when a page changes its type', async () => {
+  files = { 'docs/how.md': page('How', 'type: guide\n') };
+  await push([{ added: ['docs/how.md'] }]);
+  files = { 'docs/how.md': page('How', 'type: article\n') };
+  await push([{ modified: ['docs/how.md'] }]);
+  expect(await stored()).toEqual(['content/article/how.json']);
+});
+
+it("does not remove another page that has the removed page's file name", async () => {
+  files = { 'docs/new/how.md': page('New') };
+  await push([{ added: ['docs/new/how.md'] }]);
+  await push([{ removed: ['docs/old/how.md'] }]);
+  expect(await stored()).toEqual(['content/file/how.json']);
+});

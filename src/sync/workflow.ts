@@ -1,11 +1,21 @@
 import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent } from 'cloudflare:workers';
 import { NonRetryableError } from 'cloudflare:workflows';
 import type { SyncParams } from '../types/sync';
-import { inferContentType } from '../types/content';
 import { generateId, toR2Key } from '../types/storage';
 import type { R2Document } from '../types/storage';
 import { parseMarkdown, shouldSync, resolveContentType, extractAttachmentRefs } from './parser';
 import { fetchFileContent, fetchFileBinary } from './github';
+
+async function listKeys(bucket: R2Bucket, prefix: string): Promise<string[]> {
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const listed = await bucket.list({ prefix, ...(cursor ? { cursor } : {}) });
+    for (const obj of listed.objects) keys.push(obj.key);
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor);
+  return keys;
+}
 
 /**
  * KnowledgeSyncWorkflow — Cloudflare Workflow that syncs markdown files
@@ -56,14 +66,16 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
 
     // Process changed/added files — collect attachment refs from each synced file
     const allAttachmentRefs: string[] = [];
+    // Where each file of this push is stored now, or null if it isn't
+    const storedAt = new Map<string, string | null>(deletedFiles.map((filePath) => [filePath, null]));
     for (const filePath of changedFiles) {
-      const attachmentRefs = await attempt(filePath, step.do(
+      const synced = await attempt(filePath, step.do(
         `sync-${filePath}`,
         {
           retries: { limit: 5, delay: '30 seconds', backoff: 'exponential' },
           timeout: '2 minutes',
         },
-        async (): Promise<string[]> => {
+        async (): Promise<{ key: string | null; attachments: string[] }> => {
           // Fetch file content from GitHub
           let raw: string;
           try {
@@ -94,23 +106,13 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
 
           // Only sync published, non-draft content
           if (!shouldSync(parsed.frontmatter)) {
-            // If this file was previously synced but is now unpublished,
-            // clean it up from R2
-            const contentType = resolveContentType(parsed.frontmatter, filePath);
-            const id = generateId(filePath);
-            const key = toR2Key(contentType, id);
-            const existing = await this.env.KNOWLEDGE.head(key);
-            if (existing) {
-              await this.env.KNOWLEDGE.delete(key);
-              console.log(`Deleted ${filePath}: unpublished or draft`);
-            } else {
-              console.log(`Skipped ${filePath}: not published or is draft`);
-            }
-            return [];
+            console.log(`Skipped ${filePath}: not published or is draft`);
+            return { key: null, attachments: [] };
           }
 
           const contentType = resolveContentType(parsed.frontmatter, filePath);
           const id = generateId(filePath);
+          const key = toR2Key(contentType, id);
 
           const r2Doc: R2Document = {
             id,
@@ -123,20 +125,20 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
           };
 
           try {
-            await this.env.KNOWLEDGE.put(
-              toR2Key(contentType, id),
-              JSON.stringify(r2Doc),
-            );
+            await this.env.KNOWLEDGE.put(key, JSON.stringify(r2Doc));
             console.log(`Synced ${filePath} as ${contentType}/${id}`);
           } catch (err) {
             console.error(`R2 put failed for ${filePath}:`, err instanceof Error ? err.message : err);
             throw err;
           }
 
-          return extractAttachmentRefs(parsed.body, raw);
+          return { key, attachments: extractAttachmentRefs(parsed.body, raw) };
         },
       ));
-      allAttachmentRefs.push(...(attachmentRefs ?? []));
+      if (synced) {
+        storedAt.set(filePath, synced.key);
+        allAttachmentRefs.push(...synced.attachments);
+      }
     }
 
     // Sync attachments referenced in published content (deduplicated)
@@ -161,22 +163,37 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
       ));
     }
 
-    // Process deleted files
-    for (const filePath of deletedFiles) {
-      await step.do(
-        `delete-${filePath}`,
-        {
-          retries: { limit: 3, delay: '10 seconds', backoff: 'exponential' },
-          timeout: '30 seconds',
-        },
-        async () => {
-          const contentType = inferContentType(filePath);
-          const id = generateId(filePath);
-          await this.env.KNOWLEDGE.delete(toR2Key(contentType, id));
-          console.log(`Deleted ${filePath} (${contentType}/${id}) — removed from Git`);
-        },
-      );
-    }
+    // Remove what these files left behind: pages deleted or unpublished, and
+    // the old copy of a page whose type changed. A page's type can come from its
+    // front matter, so its key can't be told from its path; the stored documents
+    // say which file they came from.
+    await step.do(
+      'remove-old-copies',
+      {
+        retries: { limit: 3, delay: '10 seconds', backoff: 'exponential' },
+        timeout: '2 minutes',
+      },
+      async () => {
+        const keys = [
+          ...(await listKeys(this.env.KNOWLEDGE, 'content/')),
+          ...(await listKeys(this.env.KNOWLEDGE, 'indexes/')),
+        ];
+        const BATCH_SIZE = 50;
+        for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+          await Promise.all(
+            keys.slice(i, i + BATCH_SIZE).map(async (key) => {
+              const object = await this.env.KNOWLEDGE.get(key);
+              if (!object) return;
+              const { path } = await object.json<R2Document>();
+              const current = storedAt.get(path);
+              if (current === undefined || current === key) return;
+              await this.env.KNOWLEDGE.delete(key);
+              console.log(`Deleted ${key} (${path})`);
+            }),
+          );
+        }
+      },
+    );
 
     // Generate content manifest for zero-credential garden loader.
     // Lists all content/ objects and writes indexes/all-content.json with the key list.
@@ -187,24 +204,13 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
         timeout: '2 minutes',
       },
       async () => {
-        async function listPrefix(bucket: R2Bucket, prefix: string): Promise<string[]> {
-          const keys: string[] = [];
-          let cursor: string | undefined;
-          do {
-            const listed = await bucket.list({ prefix, ...(cursor ? { cursor } : {}) });
-            for (const obj of listed.objects) keys.push(obj.key);
-            cursor = listed.truncated ? listed.cursor : undefined;
-          } while (cursor);
-          return keys;
-        }
-
         const MANIFEST_KEY = 'indexes/all-content.json';
         const [keys, indexKeys, attachmentKeys] = await Promise.all([
-          listPrefix(this.env.KNOWLEDGE, 'content/'),
-          listPrefix(this.env.KNOWLEDGE, 'indexes/').then((k) =>
+          listKeys(this.env.KNOWLEDGE, 'content/'),
+          listKeys(this.env.KNOWLEDGE, 'indexes/').then((k) =>
             k.filter((key) => key !== MANIFEST_KEY),
           ),
-          listPrefix(this.env.KNOWLEDGE, 'attachments/'),
+          listKeys(this.env.KNOWLEDGE, 'attachments/'),
         ]);
 
         const manifest: R2Document = {

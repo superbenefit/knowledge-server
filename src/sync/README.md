@@ -34,10 +34,10 @@ graph LR
         Parse --> Gate{"shouldSync()?<br/>publish && !draft"}
         Gate -->|yes| Resolve["resolveContentType()<br/>frontmatter → path fallback"]
         Resolve --> Store["R2.put()<br/>content/{type}/{id}.json"]
-        Gate -->|no| Cleanup["Check if previously synced<br/>→ R2.delete() if exists"]
+        Gate -->|no| Cleanup["Not stored"]
     end
 
-    WF -->|deleted files| Del["R2.delete()<br/>inferContentType + generateId"]
+    WF -->|"deleted, unpublished or retyped files"| Del["R2.delete()<br/>documents whose path is one of these"]
 
     Store -->|stored| R2["R2 Bucket"]
 ```
@@ -65,16 +65,14 @@ The workflow receives a `SyncParams` payload containing `changedFiles`, `deleted
 3. **404 handling:** Wraps fetch in try/catch — if the GitHub API returns 404, throws `NonRetryableError` (workflow won't retry). Other HTTP errors are retried, 403 included: GitHub answers 403 or 429 when a rate limit is used up.
 4. **Parse:** Calls `parseMarkdown()` to extract frontmatter and body
 5. **Publish gate:** Calls `shouldSync()` — if the file is not published or is a draft:
-   - Resolves the content type and ID
-   - Checks if a previously-synced version exists in R2 via `R2.head()`
-   - If it exists, deletes it (unpublish behavior)
-   - Returns early (skip sync)
+   - Returns early (skip sync). A copy stored earlier is removed below.
 6. **Store:** Builds an `R2Document` and puts it in R2 at `content/{type}/{id}.json`
 
-**Deleted files processing** — simpler steps (`delete-{filePath}`):
-1. Infers content type from file path using `inferContentType()`
-2. Generates ID from file path using `generateId()`
-3. Deletes the R2 object at the computed key
+**Removing old copies** — one step (`remove-old-copies`) after the files are stored:
+1. Reads the stored documents and finds those whose `path` is a file of this push
+2. Deletes each one that isn't where the file is stored now: its file was deleted or unpublished, or its content type changed
+
+A page's key can't be worked out from its path alone, because `type` in its frontmatter comes first. If several files share a content type and file name, only the last one synced is stored, and removing one of the others leaves it alone.
 
 **`R2Document` construction:**
 ```typescript
@@ -90,7 +88,7 @@ The workflow receives a `SyncParams` payload containing `changedFiles`, `deleted
 ```
 
 #### Dependencies
-- **Internal:** `../types/sync` (SyncParams), `../types/content` (inferContentType), `../types/storage` (generateId, toR2Key, R2Document), `./parser`, `./github`
+- **Internal:** `../types/sync` (SyncParams), `../types/storage` (generateId, toR2Key, R2Document), `./parser`, `./github`
 - **External:** `cloudflare:workers` (WorkflowEntrypoint, WorkflowStep, WorkflowEvent), `cloudflare:workflows` (NonRetryableError)
 
 ---
