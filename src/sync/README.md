@@ -223,6 +223,7 @@ See [types](../types/) for full definitions.
 | Failure | Behavior |
 |---------|----------|
 | Invalid webhook signature | Returns 403 (in `handleWebhook()`, `src/index.ts`) |
+| Workflow can't be started | Returns 500 (in `handleWebhook()`), so the delivery shows as failed on GitHub and can be redelivered |
 | Non-main branch push | Returns `{ status: 'ignored' }` (in `handleWebhook()`) |
 | GitHub API 404 | `NonRetryableError` — the file is not retried |
 | Any other GitHub API error, such as 403, 429 or 5xx | Error propagates — step retries with backoff |

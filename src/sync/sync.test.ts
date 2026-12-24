@@ -168,3 +168,11 @@ it('goes by what a push leaves behind when its commits add and remove the same p
   ]);
   expect(await stored()).toEqual(['content/tag/back.json']);
 });
+
+it('lets a delivery be sent again when its workflow could not be started', async () => {
+  vi.spyOn(env.SYNC_WORKFLOW, 'create').mockRejectedValueOnce(new Error('unavailable'));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  files = { 'data/concepts/a.md': page('A') };
+  expect((await deliver([{ added: ['data/concepts/a.md'] }], { delivery: 'one' })).status).toBe(500);
+  expect(await (await deliver([{ added: ['data/concepts/a.md'] }], { delivery: 'one' })).json()).toMatchObject({ status: 'ok' });
+});
