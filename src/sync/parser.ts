@@ -1,3 +1,5 @@
+import { posix } from 'node:path';
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import { parse as parseYaml } from 'yaml';
 import { ContentTypeSchema, FileSchema, inferContentType } from '../types/content';
 import type { ParsedMarkdown } from '../types/sync';
@@ -77,23 +79,38 @@ export function shouldSync(frontmatter: Record<string, unknown>): boolean {
 }
 
 /**
- * Extract attachment paths referenced in a markdown document.
- * Searches both the body and raw frontmatter for Obsidian embed syntax:
- *   ![[attachments/filename.ext]]
- * Returns deduplicated R2 keys, e.g. ["attachments/foo.png"]
+ * The attachments that a document shows or links to, as R2 keys such as
+ * "attachments/foo.png", each once. A document names them in two ways:
+ *   ![[attachments/foo.png]]                an Obsidian embed, in the body or the front matter
+ *   [label](attachments/foo.pdf), ![](...)  a Markdown link or image, in the body
  */
 export function extractAttachmentRefs(body: string, raw?: string): string[] {
   const refs = new Set<string>();
-  const regex = /!\[\[attachments\/([^\]]+)\]\]/g;
-  const sources = raw ? [body, raw] : [body];
-  for (const source of sources) {
-    let match;
-    regex.lastIndex = 0;
-    while ((match = regex.exec(source)) !== null) {
-      refs.add(`attachments/${match[1]}`);
-    }
+  for (const source of raw ? [body, raw] : [body]) {
+    for (const [, name] of source.matchAll(/!\[\[attachments\/([^\]]+)\]\]/g)) refs.add(`attachments/${name}`);
   }
-  return Array.from(refs);
+  for (const url of linkTargets(fromMarkdown(body))) {
+    const key = posix.join('/', decode(url.split('#')[0])).slice(1);
+    // A Markdown file is a page, which has its own publish setting
+    if (key.startsWith('attachments/') && !key.endsWith('/') && !key.endsWith('.md')) refs.add(key);
+  }
+  return [...refs];
+}
+
+type MarkdownNode = ReturnType<typeof fromMarkdown> | ReturnType<typeof fromMarkdown>['children'][number];
+
+/** Where the links and images point, leaving out those with an address of their own (https:, mailto:, //host) */
+function linkTargets(node: MarkdownNode): string[] {
+  const own = (node.type === 'link' || node.type === 'image') && !/^([a-z][a-z\d+.-]*:|\/\/)/i.test(node.url) ? [node.url] : [];
+  return 'children' in node ? [...own, ...node.children.flatMap(linkTargets)] : own;
+}
+
+function decode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
 }
 
 /**
