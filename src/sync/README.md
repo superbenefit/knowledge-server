@@ -71,6 +71,7 @@ The workflow receives a `SyncParams` payload containing `changedFiles`, `deleted
 **Removing old copies** — one step (`remove-old-copies`) after the files are stored:
 1. Reads the stored documents and finds those whose `path` is a file of this push
 2. Deletes each one that isn't where the file is stored now: its file was deleted or unpublished, or its content type changed
+3. Deletes attachments that none of the remaining documents embeds
 
 A page's key can't be worked out from its path alone, because `type` in its frontmatter comes first. If two files share a content type and file name, the first one synced is stored and the other is reported as not synced, until one of them is renamed or removed. An `index.md` takes its folders into its ID, so index pages don't clash.
 

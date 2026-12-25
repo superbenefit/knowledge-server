@@ -184,7 +184,7 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
     // Remove what these files left behind: pages deleted or unpublished, and
     // the old copy of a page whose type changed. A page's type can come from its
     // front matter, so its key can't be told from its path; the stored documents
-    // say which file they came from.
+    // say which file they came from. Attachments that no page shows any more go too.
     await step.do(
       'remove-old-copies',
       {
@@ -192,23 +192,37 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
         timeout: '2 minutes',
       },
       async () => {
+        // Listed before the documents: a page is stored before its attachments,
+        // so a page that another sync stores meanwhile can't be missed.
+        const attachments = await listKeys(this.env.KNOWLEDGE, 'attachments/');
         const keys = [
           ...(await listKeys(this.env.KNOWLEDGE, 'content/')),
           ...(await listKeys(this.env.KNOWLEDGE, 'indexes/')),
         ];
+        const shown = new Set<string>();
         const BATCH_SIZE = 50;
         for (let i = 0; i < keys.length; i += BATCH_SIZE) {
           await Promise.all(
             keys.slice(i, i + BATCH_SIZE).map(async (key) => {
               const object = await this.env.KNOWLEDGE.get(key);
               if (!object) return;
-              const { path } = await object.json<R2Document>();
+              const { path, metadata, content } = await object.json<R2Document>();
               const current = storedAt.get(path);
-              if (current === undefined || current === key) return;
+              if (current === undefined || current === key) {
+                for (const ref of extractAttachmentRefs(content, JSON.stringify(metadata))) shown.add(ref);
+                return;
+              }
               await this.env.KNOWLEDGE.delete(key);
               console.log(`Deleted ${key} (${path})`);
             }),
           );
+        }
+
+        // Attachments that none of the remaining documents shows
+        for (const key of attachments) {
+          if (shown.has(key)) continue;
+          await this.env.KNOWLEDGE.delete(key);
+          console.log(`Deleted ${key}: no page shows it`);
         }
       },
     );
