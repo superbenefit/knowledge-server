@@ -1,4 +1,4 @@
-export { getDocument, getDocumentByPath } from './fetch';
+export { getDefinition, getDocument, getDocumentByPath } from './fetch';
 export { searchViaAiSearch } from './search';
 
 import type { SearchFilters, SearchResult } from '../types';

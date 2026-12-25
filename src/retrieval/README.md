@@ -41,6 +41,7 @@ Orchestrator — re-exports individual functions and provides the `searchKnowled
 | `searchViaAiSearch` | Re-export from `./search` |
 | `getDocument` | Re-export from `./fetch` |
 | `getDocumentByPath` | Re-export from `./fetch` |
+| `getDefinition` | Re-export from `./fetch` |
 
 ### `search.ts`
 
@@ -59,6 +60,7 @@ R2 document retrieval.
 | Export | Description |
 |--------|-------------|
 | `getDocument(contentType, id, env)` | Single document by type + ID |
+| `getDefinition(term, env)` | Definition of a lexicon term, or null |
 | `getDocumentByPath(path, env)` | Single document by exact source path (scans R2) |
 
 ## Cloudflare Bindings

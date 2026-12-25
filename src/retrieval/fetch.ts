@@ -1,5 +1,5 @@
 import type { ContentType, R2Document } from '../types';
-import { toR2Key } from '../types';
+import { generateId, toR2Key } from '../types';
 
 /**
  * Get a single document by ID and contentType.
@@ -14,11 +14,35 @@ export async function getDocument(
   id: string,
   env: Env,
 ): Promise<R2Document | null> {
-  const key = toR2Key(contentType, id);
+  let key: string;
+  try {
+    key = toR2Key(contentType, id);
+  } catch {
+    return null; // no document can have this ID
+  }
   const obj = await env.KNOWLEDGE.get(key);
 
   if (!obj) return null;
   return obj.json();
+}
+
+/**
+ * Get the definition of a lexicon term: the page of type 'tag' whose file is
+ * named after it.
+ *
+ * @returns The page's description, or its content if it has none, or null if
+ *   there is no such page
+ */
+export async function getDefinition(term: string, env: Env): Promise<string | null> {
+  let id: string;
+  try {
+    id = generateId(term.replaceAll('/', '-'));
+  } catch {
+    return null; // nothing in the term can be part of an ID
+  }
+  const doc = await getDocument('tag', id, env);
+  if (!doc) return null;
+  return (doc.metadata.description as string) || doc.content;
 }
 
 /**
