@@ -198,3 +198,13 @@ it('stores a page that moves to another folder', async () => {
   await push([{ removed: ['docs/one/how.md'], added: ['docs/two/how.md'] }]);
   expect(await (await entry('file/how')).json()).toMatchObject({ data: { path: 'docs/two/how.md' } });
 });
+
+it('removes an attachment once no stored page shows it', async () => {
+  files = { 'data/concepts/a.md': page('A', 'banner: "![[attachments/banner.png]]"\n', '![[attachments/a.png]]'), 'attachments/a.png': 'a', 'attachments/banner.png': 'b' };
+  await push([{ added: ['data/concepts/a.md'] }]);
+  const attachments = async () => (await env.KNOWLEDGE.list({ prefix: 'attachments/' })).objects.map(({ key }) => key);
+  expect(await attachments()).toEqual(['attachments/a.png', 'attachments/banner.png']);
+  files['data/concepts/a.md'] = page('A', 'banner: "![[attachments/banner.png]]"\n');
+  await push([{ modified: ['data/concepts/a.md'] }]);
+  expect(await attachments()).toEqual(['attachments/banner.png']);
+});
