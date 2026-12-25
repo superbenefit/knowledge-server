@@ -30,6 +30,16 @@ async function listKeys(bucket: R2Bucket, prefix: string): Promise<string[]> {
  * previously existed are deleted from R2 (treated as "unpublished").
  */
 export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
+  private async exists(filePath: string, commitSha: string): Promise<boolean> {
+    try {
+      await fetchFileContent(filePath, commitSha, this.env.GITHUB_REPO, this.env.GITHUB_TOKEN);
+      return true;
+    } catch (err: unknown) {
+      if ((err as any).status === 404) return false;
+      throw err;
+    }
+  }
+
   async run(event: Readonly<WorkflowEvent<SyncParams>>, step: WorkflowStep) {
     const { changedFiles, deletedFiles, commitSha } = event.payload;
 
@@ -113,6 +123,14 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
           const contentType = resolveContentType(parsed.frontmatter, filePath);
           const id = generateId(filePath);
           const key = toR2Key(contentType, id);
+
+          // Two pages with the same type and file name have the same key. The
+          // one that is stored stays, unless its file is gone.
+          const stored = await this.env.KNOWLEDGE.get(key);
+          const other = stored && (await stored.json<R2Document>()).path;
+          if (other && other !== filePath && (await this.exists(other, commitSha))) {
+            throw new NonRetryableError(`${filePath} has the same address as ${other} (${key}): rename one of them`);
+          }
 
           const r2Doc: R2Document = {
             id,

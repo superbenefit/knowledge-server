@@ -182,3 +182,19 @@ it('gives each index page its own address', async () => {
   await push([{ added: Object.keys(files) }]);
   expect(await stored()).toEqual(['content/file/index.json', 'content/group/data-groups-index.json', 'content/person/data-people-index.json']);
 });
+
+it('keeps the stored page, and says so, when another page has the same type and file name', async () => {
+  files = { 'docs/one/how.md': page('One') };
+  await push([{ added: ['docs/one/how.md'] }]);
+  files['docs/two/how.md'] = page('Two');
+  await push([{ added: ['docs/two/how.md'] }], 'errored');
+  expect(await (await entry('file/how')).json()).toMatchObject({ data: { path: 'docs/one/how.md' } });
+});
+
+it('stores a page that moves to another folder', async () => {
+  files = { 'docs/one/how.md': page('How') };
+  await push([{ added: ['docs/one/how.md'] }]);
+  files = { 'docs/two/how.md': page('How') };
+  await push([{ removed: ['docs/one/how.md'], added: ['docs/two/how.md'] }]);
+  expect(await (await entry('file/how')).json()).toMatchObject({ data: { path: 'docs/two/how.md' } });
+});
