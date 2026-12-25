@@ -208,3 +208,13 @@ it('removes an attachment once no stored page shows it', async () => {
   await push([{ modified: ['data/concepts/a.md'] }]);
   expect(await attachments()).toEqual(['attachments/banner.png']);
 });
+
+it('stores a file that a page links to, and keeps it for as long as the page does', async () => {
+  files = { 'data/concepts/a.md': page('A', '', '[Report](attachments/The%20report.pdf)'), 'attachments/The report.pdf': 'pdf' };
+  await push([{ added: ['data/concepts/a.md'] }]);
+  files['data/concepts/b.md'] = page('B');
+  await push([{ added: ['data/concepts/b.md'] }]);
+  expect(await (await env.KNOWLEDGE.get('attachments/The report.pdf'))?.text()).toBe('pdf');
+  const { metadata } = await (await env.KNOWLEDGE.get('indexes/all-content.json'))!.json<{ metadata: { attachmentKeys: string[] } }>();
+  expect(metadata.attachmentKeys).toEqual(['attachments/The report.pdf']);
+});

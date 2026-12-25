@@ -7,7 +7,7 @@ Cloudflare Worker (`knowledge-server`) for SuperBenefit's knowledge base. It syn
 - `/webhook`: GitHub push webhook. Verifies the HMAC signature, drops repeated delivery IDs (kept 24 hours in KV `SYNC_STATE`), and starts `KnowledgeSyncWorkflow` for `.md` files added, changed or removed by a push to `main`.
 - RPC methods on the `KnowledgeServer` entrypoint for service bindings: `searchKnowledge`, `getDocument`, `getDocumentByPath`, `listGroups`, `listReleases`, `defineTerm`.
 
-A file syncs only when its frontmatter has `publish: true` and not `draft: true`. After a sync the workflow asks AI Search to reindex. Every request is rate limited per client IP (100 per 60 seconds).
+A file syncs only when its frontmatter has `publish: true` and not `draft: true`. The files in `attachments/` that a published page shows or links to are stored with it. After a sync the workflow asks AI Search to reindex. Every request is rate limited per client IP (100 per 60 seconds).
 
 ## Stack
 
