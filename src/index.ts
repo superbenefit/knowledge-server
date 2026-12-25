@@ -159,14 +159,9 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
     }
 
     // Security: Replay protection via delivery ID nonce
-    if (deliveryId) {
-      const nonceKey = `webhook:${deliveryId}`;
-      const existing = await this.env.SYNC_STATE.get(nonceKey);
-      if (existing) {
-        return Response.json({ status: 'duplicate', deliveryId });
-      }
-      // Mark as processed with 24h TTL
-      await this.env.SYNC_STATE.put(nonceKey, Date.now().toString(), { expirationTtl: 86400 });
+    const nonceKey = deliveryId && `webhook:${deliveryId}`;
+    if (nonceKey && (await this.env.SYNC_STATE.get(nonceKey))) {
+      return Response.json({ status: 'duplicate', deliveryId });
     }
 
     const payload: GitHubPushEvent = JSON.parse(body);
@@ -191,16 +186,25 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
       return Response.json({ status: 'ignored', reason: 'no markdown files changed' });
     }
 
-    // Fire-and-forget workflow — respond immediately
-    this.ctx.waitUntil(
-      this.env.SYNC_WORKFLOW.create({
+    // Start the sync; it runs on after this response
+    try {
+      await this.env.SYNC_WORKFLOW.create({
         params: {
           changedFiles,
           deletedFiles,
           commitSha: payload.after,
         },
-      })
-    );
+      });
+    } catch (err) {
+      console.error('Sync could not be started:', err instanceof Error ? err.message : err);
+      return new Response('Sync could not be started', { status: 500 });
+    }
+
+    // Mark as processed with 24h TTL, now that the sync has started. GitHub
+    // redelivers a failed delivery under the same ID.
+    if (nonceKey) {
+      await this.env.SYNC_STATE.put(nonceKey, Date.now().toString(), { expirationTtl: 86400 });
+    }
 
     return Response.json({
       status: 'ok',
