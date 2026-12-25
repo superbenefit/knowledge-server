@@ -2,8 +2,8 @@
 
 > WorkerEntrypoint class — HTTP routing, webhook handler, and RPC methods for inter-Worker service bindings.
 
-**Source:** `src/index.ts`, `src/env.d.ts`
-**Depends on:** `api` (Hono app), `mcp` (createMcpServer), `retrieval` (searchKnowledge, getDocument), `sync` (verifyWebhookSignature, isExcluded, KnowledgeSyncWorkflow), `types` (GitHubPushEvent, RPC types), `@superbenefit/porch/security` (SECURITY_HEADERS)
+**Source:** `src/index.ts`, `src/security.ts`, `src/env.d.ts`
+**Depends on:** `api` (Hono app), `mcp` (createMcpServer), `retrieval` (searchKnowledge, getDocument), `sync` (verifyWebhookSignature, isExcluded, KnowledgeSyncWorkflow), `types` (GitHubPushEvent, RPC types), `./security` (SECURITY_HEADERS)
 **Depended on by:** Cloudflare Workers runtime (worker entry point), consumer Workers via service bindings
 
 ---
@@ -12,7 +12,7 @@
 
 The index module exports `KnowledgeServer`, a `WorkerEntrypoint<Env>` class that serves as the single entry point for the Cloudflare Worker. The class provides two categories of interface:
 
-1. **HTTP handlers** — `fetch()` implements a three-way routing split (MCP, webhook, Hono REST API) and `handleWebhook()` is a private class method for GitHub push events with `ctx.waitUntil()` for fire-and-forget workflow creation.
+1. **HTTP handlers** — `fetch()` implements a three-way routing split (MCP, webhook, Hono REST API) and `handleWebhook()` is a private class method for GitHub push events; it starts the sync workflow and answers without waiting for it to finish.
 2. **RPC methods** — Five public methods (`searchKnowledge`, `getDocument`, `listGroups`, `listReleases`, `defineTerm`) callable via service bindings from other Workers with zero HTTP overhead.
 
 The routing split is intentional — MCP requests bypass Hono entirely to avoid middleware interference (MCP uses SSE and has its own CORS handling), while the REST API benefits from Hono's middleware stack (CORS, validation, OpenAPI generation).
@@ -25,7 +25,7 @@ src/
 ├── env.d.ts              # Cloudflare binding type declarations
 ├── types/                # Type system + content ontology + RPC types
 ├── api/                  # REST API (Hono + OpenAPI)
-├── mcp/                  # MCP server (tools, resources, prompts)
+├── mcp/                  # MCP handler, server factory and tools
 ├── retrieval/            # Search via AI Search (AutoRAG) + R2 fetch
 └── sync/                 # GitHub sync workflow + markdown parsing
 ```

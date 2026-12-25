@@ -28,6 +28,13 @@ describe('generateId', () => {
       .toBe('dao-governance-challenges-ideas-and-tools');
   });
 
+  it('names an index page after its folders, dropping the first ones when the ID gets too long', () => {
+    expect(generateId('data/links/index.md')).toBe('data-links-index');
+    const id = generateId('docs/dao-primitives/primitives-framework/concepts/group-phase/index.md');
+    expect(id).toBe('dao-primitives-primitives-framework-concepts-group-phase-index');
+    expect(id.length).toBeLessThanOrEqual(64);
+  });
+
   it('truncates IDs exceeding 64 bytes', () => {
     const id = generateId('modular-politics-toward-a-governance-layer-for-online-communities.md');
     expect(new TextEncoder().encode(id).length).toBeLessThanOrEqual(64);

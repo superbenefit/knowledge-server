@@ -158,6 +158,27 @@ describe('extractAttachmentRefs', () => {
     expect(extractAttachmentRefs(body)).toEqual(['attachments/img.webp']);
   });
 
+  it.each([
+    ['a link', '[Report](attachments/report.pdf)', 'attachments/report.pdf'],
+    ['a picture', '![Map](attachments/map.png)', 'attachments/map.png'],
+    ['a picture in a link', '[![Map](attachments/map.png)](https://a.test)', 'attachments/map.png'],
+    ['a name with encoded spaces', '[Report](attachments/The%20report.pdf)', 'attachments/The report.pdf'],
+    ['a name in angle brackets', '[Report](<attachments/The report.pdf>)', 'attachments/The report.pdf'],
+    ['a name with brackets', '[Report](attachments/report_(1).pdf)', 'attachments/report_(1).pdf'],
+    ['a path from the page', '[Report](../../attachments/report.pdf)', 'attachments/report.pdf'],
+    ['a page of a PDF', '[Report](/attachments/report.pdf#page=2)', 'attachments/report.pdf'],
+  ])('finds %s', (_, body, ref) => {
+    expect(extractAttachmentRefs(body)).toEqual([ref]);
+  });
+
+  it.each([
+    ['another site', '[Report](https://a.test/attachments/report.pdf)'],
+    ['a page, which may be unpublished', '[Notes](attachments/notes.md)'],
+    ['code', '`[Report](attachments/report.pdf)`'],
+  ])('leaves out %s', (_, body) => {
+    expect(extractAttachmentRefs(body)).toEqual([]);
+  });
+
   it('returns empty array when no attachments', () => {
     expect(extractAttachmentRefs('Just plain text with [[links]]')).toEqual([]);
   });

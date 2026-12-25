@@ -25,7 +25,7 @@ graph LR
     GH["GitHub Push"] -->|webhook POST| WH["handleWebhook()<br/>in src/index.ts"]
     WH -->|verify signature| Sig["verifyWebhookSignature()"]
     WH -->|filter branch| Branch["refs/heads/main only"]
-    WH -->|collect files| Dedup["Deduplicate .md files<br/>+ isExcluded() filter"]
+    WH -->|collect files| Dedup["Last state of each .md file<br/>+ isExcluded() filter"]
     Dedup -->|trigger| WF["KnowledgeSyncWorkflow"]
 
     subgraph "Workflow (per file)"
@@ -34,10 +34,10 @@ graph LR
         Parse --> Gate{"shouldSync()?<br/>publish && !draft"}
         Gate -->|yes| Resolve["resolveContentType()<br/>frontmatter → path fallback"]
         Resolve --> Store["R2.put()<br/>content/{type}/{id}.json"]
-        Gate -->|no| Cleanup["Check if previously synced<br/>→ R2.delete() if exists"]
+        Gate -->|no| Cleanup["Not stored"]
     end
 
-    WF -->|deleted files| Del["R2.delete()<br/>inferContentType + generateId"]
+    WF -->|"deleted, unpublished or retyped files"| Del["R2.delete()<br/>documents whose path is one of these"]
 
     Store -->|stored| R2["R2 Bucket"]
 ```
@@ -62,19 +62,18 @@ The workflow receives a `SyncParams` payload containing `changedFiles`, `deleted
 
 1. **Retry policy:** 5 retries, 30-second initial delay, exponential backoff, 2-minute timeout per step
 2. **Fetch:** Calls `fetchFileContent()` with the file path, commit SHA, repo, and token from `this.env`
-3. **404 handling:** Wraps fetch in try/catch — if the GitHub API returns 404, throws `NonRetryableError` (workflow won't retry). Other HTTP errors (429, 5xx) are retried.
+3. **404 handling:** Wraps fetch in try/catch — if the GitHub API returns 404, throws `NonRetryableError` (workflow won't retry). Other HTTP errors are retried, 403 included: GitHub answers 403 or 429 when a rate limit is used up.
 4. **Parse:** Calls `parseMarkdown()` to extract frontmatter and body
 5. **Publish gate:** Calls `shouldSync()` — if the file is not published or is a draft:
-   - Resolves the content type and ID
-   - Checks if a previously-synced version exists in R2 via `R2.head()`
-   - If it exists, deletes it (unpublish behavior)
-   - Returns early (skip sync)
+   - Returns early (skip sync). A copy stored earlier is removed below.
 6. **Store:** Builds an `R2Document` and puts it in R2 at `content/{type}/{id}.json`
 
-**Deleted files processing** — simpler steps (`delete-{filePath}`):
-1. Infers content type from file path using `inferContentType()`
-2. Generates ID from file path using `generateId()`
-3. Deletes the R2 object at the computed key
+**Removing old copies** — one step (`remove-old-copies`) after the files are stored:
+1. Reads the stored documents and finds those whose `path` is a file of this push
+2. Deletes each one that isn't where the file is stored now: its file was deleted or unpublished, or its content type changed
+3. Deletes attachments that none of the remaining documents embeds
+
+A page's key can't be worked out from its path alone, because `type` in its frontmatter comes first. If two files share a content type and file name, the first one synced is stored and the other is reported as not synced, until one of them is renamed or removed. An `index.md` takes its folders into its ID, so index pages don't clash.
 
 **`R2Document` construction:**
 ```typescript
@@ -90,7 +89,7 @@ The workflow receives a `SyncParams` payload containing `changedFiles`, `deleted
 ```
 
 #### Dependencies
-- **Internal:** `../types/sync` (SyncParams), `../types/content` (inferContentType), `../types/storage` (generateId, toR2Key, R2Document), `./parser`, `./github`
+- **Internal:** `../types/sync` (SyncParams), `../types/storage` (generateId, toR2Key, R2Document), `./parser`, `./github`
 - **External:** `cloudflare:workers` (WorkflowEntrypoint, WorkflowStep, WorkflowEvent), `cloudflare:workflows` (NonRetryableError)
 
 ---
@@ -105,7 +104,8 @@ The workflow receives a `SyncParams` payload containing `changedFiles`, `deleted
 |--------|------|-----------|-------------|
 | `isExcluded` | Function | `(filePath: string) => boolean` | Check if a file should be excluded from sync |
 | `verifyWebhookSignature` | Async function | `(body, signatureHeader, secret) => Promise<boolean>` | Verify GitHub HMAC-SHA256 signature |
-| `fetchFileContent` | Async function | `(filePath, commitSha, repo, token) => Promise<string>` | Fetch raw file content from GitHub |
+| `fetchFileContent` | Async function | `(filePath, commitSha, repo, token) => Promise<string>` | Fetch a text file from GitHub |
+| `fetchFileBinary` | Async function | `(filePath, commitSha, repo, token) => Promise<ArrayBuffer>` | Fetch a file's bytes from GitHub |
 
 #### Internal Logic
 
@@ -126,14 +126,15 @@ Implements HMAC-SHA256 signature verification using Web Crypto API:
 
 **`fetchFileContent()`:**
 
-Fetches file content from the GitHub Contents API:
+Fetches a text file through `fetchFileBinary()` and decodes it as UTF-8.
+
+**`fetchFileBinary()`:**
+
+Fetches a file's bytes from the GitHub Contents API:
 1. URL-encodes each path segment individually (preserving literal slashes)
-2. Requests `https://api.github.com/repos/{repo}/contents/{path}?ref={commitSha}`
-3. Uses Bearer token authentication and the `application/vnd.github.v3+json` Accept header
-4. Sets `User-Agent: superbenefit-knowledge-server`
-5. On non-2xx responses: creates an Error with `status` property attached for the workflow to distinguish retryable vs. non-retryable failures
-6. For base64-encoded responses: strips whitespace (GitHub line-wraps base64) then decodes with `atob()`
-7. Falls back to raw `data.content` for non-base64 encoding
+2. Requests `https://api.github.com/repos/{repo}/contents/{path}?ref={commitSha}` with the raw media type, which works for files up to 100 MB
+3. Uses Bearer token authentication and sets `User-Agent: superbenefit-knowledge-server`
+4. On non-2xx responses: creates an Error with `status` property attached for the workflow to distinguish retryable vs. non-retryable failures
 
 #### Dependencies
 - **External:** Web Crypto API (`crypto.subtle`), Fetch API
@@ -223,10 +224,13 @@ See [types](../types/) for full definitions.
 | Failure | Behavior |
 |---------|----------|
 | Invalid webhook signature | Returns 403 (in `handleWebhook()`, `src/index.ts`) |
+| Workflow can't be started | Returns 500 (in `handleWebhook()`), so the delivery shows as failed on GitHub and can be redelivered |
 | Non-main branch push | Returns `{ status: 'ignored' }` (in `handleWebhook()`) |
-| GitHub API 404 | `NonRetryableError` — step fails permanently |
-| GitHub API 429 / 5xx | Error propagates — step retries with backoff |
-| YAML parse failure | Returns `{ frontmatter: {}, body: raw }` — no crash |
+| GitHub API 404 | `NonRetryableError` — the file is not retried |
+| Any other GitHub API error, such as 403, 429 or 5xx | Error propagates — step retries with backoff |
+| YAML parse failure | `NonRetryableError` — the file is not retried, and its stored copy is kept |
+| Another file has the same content type and file name | `NonRetryableError` — the stored page is kept, and the error names both files |
+| A file or attachment can't be synced | The others are synced and the manifest is written, then the instance ends as errored and names what failed |
 | Invalid YAML (array, null) | Treated as `{}` — parse continues safely |
 | Unpublished file | Silently cleaned up from R2 if previously synced |
 

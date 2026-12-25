@@ -1,9 +1,8 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
-import { toR2Key } from '../types/storage';
 import type { R2Document } from '../types/storage';
-import { searchKnowledge } from '../retrieval';
+import { getDocument, searchKnowledge } from '../retrieval';
 import {
   EntryParamsSchema,
   ListQuerySchema,
@@ -235,17 +234,15 @@ const getEntryRoute = createRoute({
 api.openapi(getEntryRoute, async (c) => {
   const { contentType, id } = c.req.valid('param');
 
-  const key = toR2Key(contentType, id);
-  const object = await c.env.KNOWLEDGE.get(key);
+  const doc = await getDocument(contentType, id, c.env);
 
-  if (!object) {
+  if (!doc) {
     return c.json(
       { error: { code: 'NOT_FOUND', message: `Entry ${contentType}/${id} not found` } },
       404,
     );
   }
 
-  const doc: R2Document = await object.json();
   return c.json({ data: doc }, 200, CACHE_HEADERS);
 });
 

@@ -5,25 +5,15 @@
  * list_groups, list_releases, get_document, search_with_documents.
  */
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { ContentType, R2Document } from '../types';
+import type { R2Document } from '../types';
 import { ContentTypeSchema, SearchFiltersSchema } from '../types';
-import { searchKnowledge, getDocument } from '../retrieval';
+import { searchKnowledge, getDefinition, getDocument } from '../retrieval';
 
 // ---------------------------------------------------------------------------
 // Helper functions
 // ---------------------------------------------------------------------------
-
-/**
- * Get definition of a term from the lexicon (tags with contentType 'tag').
- */
-async function getTermDefinition(term: string, env: Env): Promise<string | null> {
-  const tagId = term.toLowerCase().replace(/\s+/g, '-');
-  const doc = await getDocument('tag' as ContentType, tagId, env);
-  if (!doc) return null;
-  return (doc.metadata.description as string) || doc.content;
-}
 
 /**
  * Search lexicon entries by keyword.
@@ -107,22 +97,25 @@ async function listReleases(
 // ---------------------------------------------------------------------------
 
 export function registerTools(server: McpServer, env: Env): void {
-  server.tool(
+  server.registerTool(
     'search_knowledge',
-    'Search the SuperBenefit knowledge base for documents about DAO patterns, ' +
-      'governance practices, regenerative economics, and web3 coordination. ' +
-      'Returns semantically similar content chunks with metadata.',
     {
-      query: z.string().max(5000).describe('Natural language search query'),
-      filters: z
-        .object({
-          contentType: ContentTypeSchema.optional().describe(
-            'Filter by content type (pattern, tag, article, etc.)',
-          ),
-          group: z.string().max(200).optional().describe('Filter by group/cell (dao-primitives, allinforsport)'),
-          release: z.string().max(200).optional().describe('Filter by creative release'),
-        })
-        .optional(),
+      description:
+        'Search the SuperBenefit knowledge base for documents about DAO patterns, ' +
+        'governance practices, regenerative economics, and web3 coordination. ' +
+        'Returns semantically similar content chunks with metadata.',
+      inputSchema: z.object({
+        query: z.string().max(5000).describe('Natural language search query'),
+        filters: z
+          .object({
+            contentType: ContentTypeSchema.optional().describe(
+              'Filter by content type (pattern, tag, article, etc.)',
+            ),
+            group: z.string().max(200).optional().describe('Filter by group/cell (dao-primitives, allinforsport)'),
+            release: z.string().max(200).optional().describe('Filter by creative release'),
+          })
+          .optional(),
+      }),
     },
     async ({ query, filters }) => {
       const results = await searchKnowledge(query, filters || {}, {}, env);
@@ -130,13 +123,16 @@ export function registerTools(server: McpServer, env: Env): void {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'define_term',
-    "Get the definition of a term from the SuperBenefit lexicon. " +
-      "Use this when users ask 'what is X?' for DAO/web3 terminology.",
-    { term: z.string().max(200).describe('Term to define') },
+    {
+      description:
+        "Get the definition of a term from the SuperBenefit lexicon. " +
+        "Use this when users ask 'what is X?' for DAO/web3 terminology.",
+      inputSchema: z.object({ term: z.string().max(200).describe('Term to define') }),
+    },
     async ({ term }) => {
-      const definition = await getTermDefinition(term, env);
+      const definition = await getDefinition(term, env);
       return {
         content: [
           {
@@ -148,32 +144,44 @@ export function registerTools(server: McpServer, env: Env): void {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'search_lexicon',
-    'Search lexicon entries by keyword. Returns matching terms with definitions.',
-    { keyword: z.string().max(200).describe('Keyword to search') },
+    {
+      description: 'Search lexicon entries by keyword. Returns matching terms with definitions.',
+      inputSchema: z.object({ keyword: z.string().max(200).describe('Keyword to search') }),
+    },
     async ({ keyword }) => {
       const results = await searchLexicon(keyword, env);
       return { content: [{ type: 'text', text: JSON.stringify(results, null, 2) }] };
     },
   );
 
-  server.tool('list_groups', 'List all groups/cells in the SuperBenefit ecosystem.', {}, async () => {
-    const groups = await listGroups(env);
-    return { content: [{ type: 'text', text: JSON.stringify(groups, null, 2) }] };
-  });
+  server.registerTool(
+    'list_groups',
+    { description: 'List all groups/cells in the SuperBenefit ecosystem.' },
+    async () => {
+      const groups = await listGroups(env);
+      return { content: [{ type: 'text', text: JSON.stringify(groups, null, 2) }] };
+    },
+  );
 
-  server.tool('list_releases', 'List creative releases with their metadata.', {}, async () => {
-    const releases = await listReleases(env);
-    return { content: [{ type: 'text', text: JSON.stringify(releases, null, 2) }] };
-  });
+  server.registerTool(
+    'list_releases',
+    { description: 'List creative releases with their metadata.' },
+    async () => {
+      const releases = await listReleases(env);
+      return { content: [{ type: 'text', text: JSON.stringify(releases, null, 2) }] };
+    },
+  );
 
-  server.tool(
+  server.registerTool(
     'get_document',
-    'Get the full content of a document by its contentType and ID.',
     {
-      contentType: ContentTypeSchema.describe('Content type of the document'),
-      id: z.string().max(64).describe('Document ID'),
+      description: 'Get the full content of a document by its contentType and ID.',
+      inputSchema: z.object({
+        contentType: ContentTypeSchema.describe('Content type of the document'),
+        id: z.string().max(64).describe('Document ID'),
+      }),
     },
     async ({ contentType, id }) => {
       const doc = await getDocument(contentType, id, env);
@@ -184,16 +192,26 @@ export function registerTools(server: McpServer, env: Env): void {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'search_with_documents',
-    'Search and return full document content for results.',
     {
-      query: z.string().max(5000).describe('Search query'),
-      filters: SearchFiltersSchema.optional(),
+      description: 'Search and return full document content for results.',
+      inputSchema: z.object({
+        query: z.string().max(5000).describe('Search query'),
+        filters: SearchFiltersSchema.optional(),
+      }),
     },
     async ({ query, filters }) => {
       const results = await searchKnowledge(query, filters || {}, {}, env);
-      return { content: [{ type: 'text', text: JSON.stringify(results, null, 2) }] };
+      const withDocuments = await Promise.all(
+        results.map(async (result) => ({
+          ...result,
+          document: await getDocument(result.contentType, result.id, env),
+        })),
+      );
+      // The search index can still name a page that has since been removed
+      const found = withDocuments.filter(({ document }) => document !== null);
+      return { content: [{ type: 'text', text: JSON.stringify(found, null, 2) }] };
     },
   );
 }

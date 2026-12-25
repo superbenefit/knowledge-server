@@ -7,16 +7,15 @@
  * - RPC methods for inter-Worker service binding calls
  */
 
-import { WorkerEntrypoint } from 'cloudflare:workers';
-import { createMcpHandler } from 'agents/mcp';
-import { createMcpServer } from './mcp/server';
+import { WorkerEntrypoint, env } from 'cloudflare:workers';
+import { createKnowledgeMcpHandler } from './mcp/handler';
 import { Hono } from 'hono';
 import { api } from './api/routes';
 import { verifyWebhookSignature, isExcluded } from './sync/github';
-import { SECURITY_HEADERS } from '@superbenefit/porch/security';
-import { searchKnowledge, getDocument, getDocumentByPath } from './retrieval';
+import { SECURITY_HEADERS } from './security';
+import { searchKnowledge, getDefinition, getDocument, getDocumentByPath } from './retrieval';
 import type { GitHubPushEvent } from './types/sync';
-import type { SearchFilters, R2Document, ContentType } from './types';
+import type { SearchFilters, R2Document } from './types';
 import type {
   SearchKnowledgeParams,
   SearchKnowledgeResult,
@@ -30,6 +29,12 @@ import type {
 
 // Re-export workflow class so Cloudflare can discover it via wrangler.jsonc class_name
 export { KnowledgeSyncWorkflow } from './sync/workflow';
+
+// ---------------------------------------------------------------------------
+// MCP handler — stateless MCP SDK v2 server, a fresh server per request
+// ---------------------------------------------------------------------------
+
+const mcpHandler = createKnowledgeMcpHandler(env);
 
 // ---------------------------------------------------------------------------
 // Hono app — mounts public REST API
@@ -126,16 +131,7 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
 
     // MCP endpoint — stateless, new server per request
     if (url.pathname.startsWith('/mcp')) {
-      const server = createMcpServer(this.env);
-      const handler = createMcpHandler(server, {
-        route: '/mcp',
-        corsOptions: {
-          origin: '*',
-          methods: 'GET, POST, OPTIONS',
-          headers: 'Content-Type, Mcp-Session-Id',
-        },
-      });
-      const res = await handler(request, this.env, this.ctx);
+      const res = await mcpHandler(request, this.env, this.ctx);
       Object.entries(SECURITY_HEADERS).forEach(([k, v]) => res.headers.set(k, v));
       return res;
     }
@@ -163,14 +159,9 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
     }
 
     // Security: Replay protection via delivery ID nonce
-    if (deliveryId) {
-      const nonceKey = `webhook:${deliveryId}`;
-      const existing = await this.env.SYNC_STATE.get(nonceKey);
-      if (existing) {
-        return Response.json({ status: 'duplicate', deliveryId });
-      }
-      // Mark as processed with 24h TTL
-      await this.env.SYNC_STATE.put(nonceKey, Date.now().toString(), { expirationTtl: 86400 });
+    const nonceKey = deliveryId && `webhook:${deliveryId}`;
+    if (nonceKey && (await this.env.SYNC_STATE.get(nonceKey))) {
+      return Response.json({ status: 'duplicate', deliveryId });
     }
 
     const payload: GitHubPushEvent = JSON.parse(body);
@@ -180,37 +171,45 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
       return Response.json({ status: 'ignored', reason: 'not main branch' });
     }
 
-    // Collect changed and deleted files from all commits
-    const changedFiles = payload.commits
-      .flatMap((c) => [...c.added, ...c.modified])
-      .filter((f) => f.endsWith('.md') && !isExcluded(f));
-    const deletedFiles = payload.commits
-      .flatMap((c) => c.removed)
-      .filter((f) => f.endsWith('.md'));
+    // GitHub lists commits oldest first. One push can add a file and remove it
+    // again, so keep only the last thing that happened to each file.
+    const exists = new Map<string, boolean>();
+    for (const commit of payload.commits) {
+      for (const file of commit.removed) exists.set(file, false);
+      for (const file of [...commit.added, ...commit.modified]) exists.set(file, true);
+    }
+    const files = [...exists.keys()].filter((file) => file.endsWith('.md'));
+    const changedFiles = files.filter((file) => exists.get(file) && !isExcluded(file));
+    const deletedFiles = files.filter((file) => !exists.get(file));
 
-    // Deduplicate
-    const uniqueChanged = [...new Set(changedFiles)];
-    const uniqueDeleted = [...new Set(deletedFiles)];
-
-    if (uniqueChanged.length === 0 && uniqueDeleted.length === 0) {
+    if (changedFiles.length === 0 && deletedFiles.length === 0) {
       return Response.json({ status: 'ignored', reason: 'no markdown files changed' });
     }
 
-    // Fire-and-forget workflow — respond immediately
-    this.ctx.waitUntil(
-      this.env.SYNC_WORKFLOW.create({
+    // Start the sync; it runs on after this response
+    try {
+      await this.env.SYNC_WORKFLOW.create({
         params: {
-          changedFiles: uniqueChanged,
-          deletedFiles: uniqueDeleted,
+          changedFiles,
+          deletedFiles,
           commitSha: payload.after,
         },
-      })
-    );
+      });
+    } catch (err) {
+      console.error('Sync could not be started:', err instanceof Error ? err.message : err);
+      return new Response('Sync could not be started', { status: 500 });
+    }
+
+    // Mark as processed with 24h TTL, now that the sync has started. GitHub
+    // redelivers a failed delivery under the same ID.
+    if (nonceKey) {
+      await this.env.SYNC_STATE.put(nonceKey, Date.now().toString(), { expirationTtl: 86400 });
+    }
 
     return Response.json({
       status: 'ok',
-      changed: uniqueChanged.length,
-      deleted: uniqueDeleted.length,
+      changed: changedFiles.length,
+      deleted: deletedFiles.length,
     });
   }
 
@@ -327,11 +326,6 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
     if (!params?.term || typeof params.term !== 'string' || params.term.trim() === '') {
       throw new Error('RPC defineTerm: term is required');
     }
-    const tagId = params.term.toLowerCase().replace(/\s+/g, '-');
-    const doc = await getDocument('tag' as ContentType, tagId, this.env);
-    const definition = doc
-      ? (doc.metadata.description as string) || doc.content
-      : null;
-    return { term: params.term, definition };
+    return { term: params.term, definition: await getDefinition(params.term, this.env) };
   }
 }

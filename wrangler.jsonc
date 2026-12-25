@@ -24,9 +24,6 @@
 	"ai": {
 		"binding": "AI"
 	},
-	"limits": {
-		"subrequest_limit": 1000
-	},
 	"observability": {
 		"enabled": true
 	},

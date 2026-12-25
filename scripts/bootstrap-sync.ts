@@ -8,9 +8,9 @@
  * Uses a local clone instead of the GitHub API to avoid rate limits.
  *
  * Usage:
- *   npx tsx scripts/bootstrap-sync.ts              # Full sync
- *   npx tsx scripts/bootstrap-sync.ts --dry-run    # Preview only
- *   npx tsx scripts/bootstrap-sync.ts --batch-size 100
+ *   npm run bootstrap                          # Full sync
+ *   npm run bootstrap -- --dry-run             # Preview only
+ *   npm run bootstrap -- --batch-size 100
  *
  * Environment (from .dev.vars or shell):
  *   GITHUB_TOKEN  — GitHub auth (for private repo cloning)
