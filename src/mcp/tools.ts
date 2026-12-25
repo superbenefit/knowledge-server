@@ -213,7 +213,15 @@ export function registerTools(server: McpServer, env: Env): void {
     },
     async ({ query, filters }) => {
       const results = await searchKnowledge(query, filters || {}, {}, env);
-      return { content: [{ type: 'text', text: JSON.stringify(results, null, 2) }] };
+      const withDocuments = await Promise.all(
+        results.map(async (result) => ({
+          ...result,
+          document: await getDocument(result.contentType, result.id, env),
+        })),
+      );
+      // The search index can still name a page that has since been removed
+      const found = withDocuments.filter(({ document }) => document !== null);
+      return { content: [{ type: 'text', text: JSON.stringify(found, null, 2) }] };
     },
   );
 }

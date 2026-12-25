@@ -131,6 +131,14 @@ describe('MCP server over /mcp', () => {
     await client.close();
   });
 
+  it('returns the documents themselves from search_with_documents', async () => {
+    const { client, transport } = connectClient();
+    await client.connect(transport);
+    const results = JSON.parse(text(await client.callTool({ name: 'search_with_documents', arguments: { query: 'dao' } })));
+    expect(results).toMatchObject([{ id: 'dao', score: 0.9, document: { content: 'DAO body' } }]);
+    await client.close();
+  });
+
   it('rejects invalid tool input', async () => {
     const { client, transport } = connectClient();
     await client.connect(transport);
