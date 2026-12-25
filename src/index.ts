@@ -176,19 +176,18 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
       return Response.json({ status: 'ignored', reason: 'not main branch' });
     }
 
-    // Collect changed and deleted files from all commits
-    const changedFiles = payload.commits
-      .flatMap((c) => [...c.added, ...c.modified])
-      .filter((f) => f.endsWith('.md') && !isExcluded(f));
-    const deletedFiles = payload.commits
-      .flatMap((c) => c.removed)
-      .filter((f) => f.endsWith('.md'));
+    // GitHub lists commits oldest first. One push can add a file and remove it
+    // again, so keep only the last thing that happened to each file.
+    const exists = new Map<string, boolean>();
+    for (const commit of payload.commits) {
+      for (const file of commit.removed) exists.set(file, false);
+      for (const file of [...commit.added, ...commit.modified]) exists.set(file, true);
+    }
+    const files = [...exists.keys()].filter((file) => file.endsWith('.md'));
+    const changedFiles = files.filter((file) => exists.get(file) && !isExcluded(file));
+    const deletedFiles = files.filter((file) => !exists.get(file));
 
-    // Deduplicate
-    const uniqueChanged = [...new Set(changedFiles)];
-    const uniqueDeleted = [...new Set(deletedFiles)];
-
-    if (uniqueChanged.length === 0 && uniqueDeleted.length === 0) {
+    if (changedFiles.length === 0 && deletedFiles.length === 0) {
       return Response.json({ status: 'ignored', reason: 'no markdown files changed' });
     }
 
@@ -196,8 +195,8 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
     this.ctx.waitUntil(
       this.env.SYNC_WORKFLOW.create({
         params: {
-          changedFiles: uniqueChanged,
-          deletedFiles: uniqueDeleted,
+          changedFiles,
+          deletedFiles,
           commitSha: payload.after,
         },
       })
@@ -205,8 +204,8 @@ export default class KnowledgeServer extends WorkerEntrypoint<Env> {
 
     return Response.json({
       status: 'ok',
-      changed: uniqueChanged.length,
-      deleted: uniqueDeleted.length,
+      changed: changedFiles.length,
+      deleted: deletedFiles.length,
     });
   }
 

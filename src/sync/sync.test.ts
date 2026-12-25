@@ -159,3 +159,12 @@ it("does not remove another page that has the removed page's file name", async (
   await push([{ removed: ['docs/old/how.md'] }]);
   expect(await stored()).toEqual(['content/file/how.json']);
 });
+
+it('goes by what a push leaves behind when its commits add and remove the same page', async () => {
+  files = { 'data/concepts/back.md': page('Back') };
+  await push([
+    { added: ['data/concepts/gone.md'], removed: ['data/concepts/back.md'] },
+    { added: ['data/concepts/back.md'], removed: ['data/concepts/gone.md'] },
+  ]);
+  expect(await stored()).toEqual(['content/tag/back.json']);
+});
