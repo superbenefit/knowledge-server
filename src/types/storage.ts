@@ -34,9 +34,19 @@ export type R2Document = z.infer<typeof R2DocumentSchema>;
 // ID generation and R2 key helpers (spec section 4.2)
 // ---------------------------------------------------------------------------
 
+function slugify(name: string): string {
+  return name
+    .replace(/\.md$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
 /**
  * Generate document ID from file path.
  * Example: "artifacts/patterns/cell-governance.md" → "cell-governance"
+ * Example: "data/links/index.md" → "data-links-index"
  *
  * Slugifies the filename: lowercase, non-alphanumeric → hyphens,
  * collapsed and trimmed. Truncated to 64 bytes (Vectorize limit).
@@ -47,13 +57,14 @@ export type R2Document = z.infer<typeof R2DocumentSchema>;
  * - Unique within contentType namespace
  */
 export function generateId(path: string): string {
-  const filename = path.split('/').pop() || path;
-  let id = filename
-    .replace(/\.md$/, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^-|-$/g, '');
+  const segments = path.split('/');
+  // Every folder can have an index.md, so its ID takes the folder names too,
+  // without the first ones when they don't all fit.
+  let from = /(^|\/)index\.md$/i.test(path) ? 0 : segments.length - 1;
+  let id = slugify(segments.slice(from).join('-'));
+  while (id.length > VECTORIZE_LIMITS.VECTOR_ID_MAX_BYTES && from < segments.length - 1) {
+    id = slugify(segments.slice(++from).join('-'));
+  }
 
   // Truncate to 64 bytes (Vectorize limit)
   // After slugifying, id is pure ASCII (a-z, 0-9, hyphens) so length === byte length

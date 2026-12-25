@@ -176,3 +176,9 @@ it('lets a delivery be sent again when its workflow could not be started', async
   expect((await deliver([{ added: ['data/concepts/a.md'] }], { delivery: 'one' })).status).toBe(500);
   expect(await (await deliver([{ added: ['data/concepts/a.md'] }], { delivery: 'one' })).json()).toMatchObject({ status: 'ok' });
 });
+
+it('gives each index page its own address', async () => {
+  files = { 'data/groups/index.md': page('Groups'), 'data/people/index.md': page('People'), 'index.md': page('Home') };
+  await push([{ added: Object.keys(files) }]);
+  expect(await stored()).toEqual(['content/file/index.json', 'content/group/data-groups-index.json', 'content/person/data-people-index.json']);
+});
