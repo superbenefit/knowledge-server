@@ -2,7 +2,7 @@ import { reset } from 'cloudflare:test';
 import { env as bindings } from 'cloudflare:workers';
 import { beforeEach, expect, it } from 'vitest';
 import type { SearchFilters } from '../types';
-import { searchKnowledge } from '.';
+import { getDefinition, searchKnowledge } from '.';
 
 /** A local bucket, and an AI Search stand-in that finds every page in it. */
 const env = {
@@ -35,4 +35,11 @@ it('narrows a search by group, release and tags, and fills the page with what ma
   expect(await search({ group: 'rpp', release: 'one' })).toEqual(['c']);
   expect(await search({ tags: ['daos', 'cells'] })).toEqual(['c']);
   expect(await search({ group: 'other' })).toEqual([]);
+});
+
+it("finds a term by its page's title or another name, whatever the file is called", async () => {
+  await store('cosmolocalism', { title: 'Cosmolocal Coordination', aliases: ['Design global'], description: 'Local work' });
+  expect(await getDefinition('cosmolocal coordination', env)).toBe('Local work');
+  expect(await getDefinition('design global', env)).toBe('Local work');
+  expect(await getDefinition('unheard of', env)).toBeNull();
 });
