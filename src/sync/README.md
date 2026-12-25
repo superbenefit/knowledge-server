@@ -72,7 +72,7 @@ The workflow receives a `SyncParams` payload containing `changedFiles`, `deleted
 1. Reads the stored documents and finds those whose `path` is a file of this push
 2. Deletes each one that isn't where the file is stored now: its file was deleted or unpublished, or its content type changed
 
-A page's key can't be worked out from its path alone, because `type` in its frontmatter comes first. If several files share a content type and file name, only the last one synced is stored, and removing one of the others leaves it alone.
+A page's key can't be worked out from its path alone, because `type` in its frontmatter comes first. If two files share a content type and file name, the first one synced is stored and the other is reported as not synced, until one of them is renamed or removed. An `index.md` takes its folders into its ID, so index pages don't clash.
 
 **`R2Document` construction:**
 ```typescript
@@ -228,6 +228,7 @@ See [types](../types/) for full definitions.
 | GitHub API 404 | `NonRetryableError` — the file is not retried |
 | Any other GitHub API error, such as 403, 429 or 5xx | Error propagates — step retries with backoff |
 | YAML parse failure | `NonRetryableError` — the file is not retried, and its stored copy is kept |
+| Another file has the same content type and file name | `NonRetryableError` — the stored page is kept, and the error names both files |
 | A file or attachment can't be synced | The others are synced and the manifest is written, then the instance ends as errored and names what failed |
 | Invalid YAML (array, null) | Treated as `{}` — parse continues safely |
 | Unpublished file | Silently cleaned up from R2 if previously synced |
