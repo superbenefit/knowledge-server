@@ -19,7 +19,7 @@ Node 26.15.0 (`.node-version`), npm 11.21.3, TypeScript 7.0.2, wrangler 4.173, H
 npm ci
 npm run dev          # wrangler dev on :8788
 npm run type-check   # tsc --noEmit
-npm test             # vitest, src/**/*.test.ts
+npm test             # vitest in the Workers runtime, src/**/*.test.ts
 npm run cf-typegen   # regenerate worker-configuration.d.ts after editing wrangler.jsonc
 npx wrangler deploy --dry-run --outdir dist   # bundle without deploying
 npm run bootstrap    # full sync from a local clone; needs GITHUB_REPO, GITHUB_TOKEN and wrangler auth
@@ -45,6 +45,12 @@ docs/                spec.md and ontology.md (design documents; parts of spec.md
 - Domains and routes are set by a person in the Cloudflare dashboard, not in `wrangler.jsonc`.
 - Secrets are set as secrets (`wrangler secret put`): `GITHUB_WEBHOOK_SECRET`, `GITHUB_TOKEN`, `GITHUB_REPO`, `AI_SEARCH_API_TOKEN`, `CF_ACCOUNT_ID`. Use `vars` only for values that aren't secret.
 - The `KNOWLEDGE` R2 binding has `"remote": true`, so `wrangler dev` reads and writes the production bucket.
+
+## Tests
+
+- Tests run in the Workers runtime with `@cloudflare/vitest-plugin`, which Cloudflare documents for Workers. `vitest.config.mts` turns remote bindings off, so tests use a local, empty bucket. Keep it that way: `KNOWLEDGE` is otherwise the production bucket.
+- `src/sync/sync.test.ts` covers the sync from a signed push to the stored and served page. GitHub is a stand-in. Test a change to the sync there.
+- Test what could do harm: unpublished text getting out, pages lost or left behind, and forged pushes. Don't test copy or pass-through code.
 
 ## Rules
 

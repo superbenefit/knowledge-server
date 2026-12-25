@@ -1,0 +1,116 @@
+// The whole sync: a signed push to /webhook, the workflow it starts, and what
+// is then in storage and served. GitHub is a stand-in; the bucket is local.
+import { introspectWorkflow, reset } from 'cloudflare:test';
+import { env, exports } from 'cloudflare:workers';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+/** The files GitHub has at the pushed commit. */
+let files: Record<string, string>;
+/** Statuses GitHub answers first for a path, before the file. */
+let failures: Record<string, number[]>;
+
+const page = (title: string, extra = '', body = 'Text.') => `---\ntitle: ${title}\npublish: true\n${extra}---\n${body}`;
+
+beforeEach(async () => {
+  await reset();
+  files = {};
+  failures = {};
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.host === 'api.cloudflare.com') return Response.json({ success: true });
+    if (url.host !== 'api.github.com') throw new Error(`unexpected request to ${url}`);
+    const path = decodeURIComponent(url.pathname.replace('/repos/example/knowledge-base/contents/', ''));
+    const failure = failures[path]?.shift();
+    if (failure) return new Response('no', { status: failure });
+    const content = files[path];
+    if (content === undefined) return new Response('not found', { status: 404 });
+    const bytes = new TextEncoder().encode(content);
+    if (new Headers(init?.headers).get('accept')?.includes('raw')) return new Response(bytes);
+    return Response.json({ encoding: 'base64', content: btoa(String.fromCharCode(...bytes)) });
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+interface Commit {
+  added?: string[];
+  modified?: string[];
+  removed?: string[];
+}
+
+async function sign(body: string, secret = env.GITHUB_WEBHOOK_SECRET): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)));
+  return `sha256=${[...mac].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+async function deliver(commits: Commit[], options: { ref?: string; secret?: string; delivery?: string } = {}) {
+  const body = JSON.stringify({
+    ref: options.ref ?? 'refs/heads/main',
+    after: 'c0ffee',
+    commits: commits.map((commit) => ({ added: [], modified: [], removed: [], ...commit })),
+  });
+  const headers = { 'x-hub-signature-256': await sign(body, options.secret), 'x-github-delivery': options.delivery ?? crypto.randomUUID() };
+  return exports.default.fetch('https://knowledge.test/webhook', { method: 'POST', body, headers });
+}
+
+/** Delivers a push and waits for its workflow to end. */
+async function push(commits: Commit[], status: 'complete' | 'errored' = 'complete') {
+  await using workflows = await introspectWorkflow(env.SYNC_WORKFLOW);
+  await workflows.modifyAll(async (m) => m.disableRetryDelays());
+  expect((await deliver(commits)).status).toBe(200);
+  const [instance] = await vi.waitUntil(async () => {
+    const started = await workflows.get();
+    return started.length > 0 && started;
+  });
+  await instance.waitForStatus(status);
+}
+
+const stored = async () => (await env.KNOWLEDGE.list({ prefix: 'content/' })).objects.map(({ key }) => key);
+const manifest = async () => (await (await env.KNOWLEDGE.get('indexes/all-content.json'))!.json<{ metadata: { keys: string[] } }>()).metadata.keys;
+const entry = (path: string) => exports.default.fetch(`https://knowledge.test/api/v1/entries/${path}`);
+
+it('stores published pages only, serves them, and lists them in the manifest', async () => {
+  files = {
+    'data/concepts/dao.md': page('DAO'),
+    'data/concepts/draft.md': page('Draft', 'draft: true\n'),
+    'data/concepts/private.md': '---\ntitle: Private\n---\nSecret.',
+    'data/concepts/quoted.md': '---\ntitle: Quoted\npublish: "true"\n---\nSecret.',
+  };
+  await push([{ added: Object.keys(files) }]);
+  expect(await stored()).toEqual(['content/tag/dao.json']);
+  expect(await manifest()).toEqual(['content/tag/dao.json']);
+  expect(await (await entry('tag/dao')).json()).toMatchObject({ data: { content: 'Text.', metadata: { title: 'DAO' } } });
+  expect((await entry('tag/private')).status).toBe(404);
+});
+
+it('removes a page that is deleted, or no longer published', async () => {
+  files = { 'data/concepts/a.md': page('A'), 'data/concepts/b.md': page('B') };
+  await push([{ added: Object.keys(files) }]);
+  files = { 'data/concepts/b.md': '---\ntitle: B\npublish: false\n---\n' };
+  await push([{ removed: ['data/concepts/a.md'], modified: ['data/concepts/b.md'] }]);
+  expect(await stored()).toEqual([]);
+  expect(await manifest()).toEqual([]);
+});
+
+it('keeps the stored page when its new front matter can not be read', async () => {
+  files = { 'data/concepts/a.md': page('A') };
+  await push([{ added: ['data/concepts/a.md'] }]);
+  files = { 'data/concepts/a.md': '---\ntitle: [A\npublish: true\n---\n' };
+  await push([{ modified: ['data/concepts/a.md'] }], 'errored');
+  expect(await stored()).toEqual(['content/tag/a.json']);
+});
+
+it('refuses a delivery with a wrong signature, and ignores one for another branch', async () => {
+  await using workflows = await introspectWorkflow(env.SYNC_WORKFLOW);
+  expect((await deliver([{ added: ['data/concepts/a.md'] }], { secret: 'guess' })).status).toBe(403);
+  expect(await (await deliver([{ added: ['data/concepts/a.md'] }], { ref: 'refs/heads/draft' })).json()).toMatchObject({ status: 'ignored' });
+  expect(await workflows.get()).toHaveLength(0);
+});
+
+it('runs a repeated delivery once', async () => {
+  files = { 'data/concepts/a.md': page('A') };
+  await using workflows = await introspectWorkflow(env.SYNC_WORKFLOW);
+  await deliver([{ added: ['data/concepts/a.md'] }], { delivery: 'one' });
+  expect(await (await deliver([{ added: ['data/concepts/a.md'] }], { delivery: 'one' })).json()).toMatchObject({ status: 'duplicate' });
+  expect(await workflows.get()).toHaveLength(1);
+});

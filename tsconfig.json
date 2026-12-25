@@ -17,7 +17,8 @@
         "types": [
             "./worker-configuration.d.ts",
             "./src/env.d.ts",
-            "node"
+            "node",
+            "@cloudflare/vitest-plugin/types"
         ],
         /* Enable importing .json files */
         "resolveJsonModule": true,
