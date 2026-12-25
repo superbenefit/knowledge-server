@@ -23,8 +23,10 @@ searchKnowledge(query, filters, options, env)
 │
 ├─► searchViaAiSearch(query, { contentType }, env)
 │   ├─► env.AI.autorag('knowledge-search').search({ query, rewrite_query: true })
-│   ├─► Filter by contentType prefix if specified
+│   ├─► Filter by contentType folder if specified
 │   └─► Map AI Search sources → SearchResult[]
+│
+├─► With a group, release, status or tags filter: read the documents found (up to 50) and keep those that match
 │
 └─► Return results
 ```
