@@ -62,7 +62,7 @@ The workflow receives a `SyncParams` payload containing `changedFiles`, `deleted
 
 1. **Retry policy:** 5 retries, 30-second initial delay, exponential backoff, 2-minute timeout per step
 2. **Fetch:** Calls `fetchFileContent()` with the file path, commit SHA, repo, and token from `this.env`
-3. **404 handling:** Wraps fetch in try/catch — if the GitHub API returns 404, throws `NonRetryableError` (workflow won't retry). Other HTTP errors (429, 5xx) are retried.
+3. **404 handling:** Wraps fetch in try/catch — if the GitHub API returns 404, throws `NonRetryableError` (workflow won't retry). Other HTTP errors are retried, 403 included: GitHub answers 403 or 429 when a rate limit is used up.
 4. **Parse:** Calls `parseMarkdown()` to extract frontmatter and body
 5. **Publish gate:** Calls `shouldSync()` — if the file is not published or is a draft:
    - Resolves the content type and ID
@@ -227,7 +227,7 @@ See [types](../types/) for full definitions.
 | Invalid webhook signature | Returns 403 (in `handleWebhook()`, `src/index.ts`) |
 | Non-main branch push | Returns `{ status: 'ignored' }` (in `handleWebhook()`) |
 | GitHub API 404 | `NonRetryableError` — step fails permanently |
-| GitHub API 429 / 5xx | Error propagates — step retries with backoff |
+| Any other GitHub API error, such as 403, 429 or 5xx | Error propagates — step retries with backoff |
 | YAML parse failure | Returns `{ frontmatter: {}, body: raw }` — no crash |
 | Invalid YAML (array, null) | Treated as `{}` — parse continues safely |
 | Unpublished file | Silently cleaned up from R2 if previously synced |

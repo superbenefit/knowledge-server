@@ -65,10 +65,8 @@ export class KnowledgeSyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
             if (status === 404) {
               throw new NonRetryableError(`File not found: ${filePath}`);
             }
-            if (status === 403) {
-              throw new NonRetryableError(`GitHub API forbidden (invalid token?): ${filePath}`);
-            }
-            // 429, 5xx etc. will be retried by the workflow step
+            // Anything else is retried by the workflow step. GitHub answers 403
+            // as well as 429 when a rate limit is used up.
             throw err;
           }
 

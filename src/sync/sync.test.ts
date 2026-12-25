@@ -120,3 +120,10 @@ it('keeps characters outside ASCII as they are written', async () => {
   await push([{ added: ['data/concepts/a.md'] }]);
   expect(await (await entry('tag/a')).json()).toMatchObject({ data: { content: 'Ñandú “quotes” 🌱', metadata: { title: 'Café — naïve' } } });
 });
+
+it('tries again after GitHub says the rate limit is used up', async () => {
+  files = { 'data/concepts/a.md': page('A') };
+  failures = { 'data/concepts/a.md': [403, 429] };
+  await push([{ added: ['data/concepts/a.md'] }]);
+  expect(await stored()).toEqual(['content/tag/a.json']);
+});
