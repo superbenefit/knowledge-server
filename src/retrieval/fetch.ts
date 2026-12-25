@@ -27,22 +27,38 @@ export async function getDocument(
 }
 
 /**
- * Get the definition of a lexicon term: the page of type 'tag' whose file is
- * named after it.
+ * Get the definition of a lexicon term: the page of type 'tag' whose file,
+ * title or alias is the term.
  *
  * @returns The page's description, or its content if it has none, or null if
  *   there is no such page
  */
 export async function getDefinition(term: string, env: Env): Promise<string | null> {
+  const doc = (await getTagByFile(term, env)) ?? (await getTagByName(term, env));
+  if (!doc) return null;
+  return (doc.metadata.description as string) || doc.content;
+}
+
+async function getTagByFile(term: string, env: Env): Promise<R2Document | null> {
   let id: string;
   try {
     id = generateId(term.replaceAll('/', '-'));
   } catch {
     return null; // nothing in the term can be part of an ID
   }
-  const doc = await getDocument('tag', id, env);
-  if (!doc) return null;
-  return (doc.metadata.description as string) || doc.content;
+  return getDocument('tag', id, env);
+}
+
+async function getTagByName(term: string, env: Env): Promise<R2Document | null> {
+  const wanted = term.trim().toLowerCase();
+  // A list holds up to 1,000 keys, far more than the lexicon has pages
+  const { objects } = await env.KNOWLEDGE.list({ prefix: 'content/tag/' });
+  const docs = await Promise.all(
+    objects.map(async ({ key }) => (await env.KNOWLEDGE.get(key))?.json<R2Document>()),
+  );
+  const isNamed = ({ metadata: { title, aliases } }: R2Document) =>
+    [title, ...(Array.isArray(aliases) ? aliases : [])].some((name) => String(name).toLowerCase() === wanted);
+  return docs.find((doc) => doc !== undefined && isNamed(doc)) ?? null;
 }
 
 /**
